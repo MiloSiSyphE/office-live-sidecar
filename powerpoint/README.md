@@ -1,6 +1,6 @@
-# PowerPoint Live Sidecar 1.4.4
+# PowerPoint Live Sidecar 2.1.0
 
-Windows x64 对话式测试版。PowerPoint 在左边，Claude Code 侧栏在右边。选对象后直接描述要做的事。**先阅读 QA-v1.4.4.md。** 本版细化 Excel 收尾与图表同步的锚定稿核验，限制失败后的自动重试，并为静态表格生成等比例的 SVG 和原生预览。Windows 实机复测见包内 QA。请在独立测试环境中使用模拟文稿。
+Windows x64 对话式测试版。PowerPoint 在左边，Claude Code 侧栏在右边。选对象后直接描述要做的事。**先阅读 QA-v2.1.md。** 本版细化 Excel 收尾与图表同步的锚定稿核验，限制失败后的自动重试，并为静态表格生成等比例的 SVG 和原生预览。Windows 实机复测见包内 QA。请在独立测试环境中使用模拟文稿。
 
 **权限范围**　默认勾选“全工具”。侧栏启动的 Claude Code 可以直接运行本机命令、读写文件、使用已配置的 MCP 和修改 PowerPoint，不逐项确认。工作副本不能限制脚本访问其他文件。只在可信环境使用。取消勾选切到 PPT 只读。首次发送有一次数据共享及权限说明。
 

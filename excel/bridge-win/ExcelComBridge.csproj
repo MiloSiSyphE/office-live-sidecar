@@ -4,7 +4,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <Company>Excel CC Sidecar</Company>
     <Product>Excel CC Sidecar</Product>
-    <Version>0.7.4</Version>
+    <Version>0.8.0</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <DebugType>embedded</DebugType>

@@ -14,6 +14,7 @@ items=run('--mcp',['{',msg(1,'initialize',dict(protocolVersion='2025-06-18')),di
 assert len(items)==6
 assert items[0]['error']['code']==-32700
 assert items[1]['result']['protocolVersion']=='2025-06-18'
+assert items[1]['result']['serverInfo']=={'name':'ppt-live','version':'2.1.0'}
 tools={o['name']:o for o in items[2]['result']['tools']}
 assert len(tools)==59
 assert tools["powershell_com"]["inputSchema"]["required"]==["script"]
@@ -34,6 +35,7 @@ assert items[3]['result']['isError'] and items[4]['error']['code']==-32602 and i
 def request(i,op,**args):return dict(id=str(i),op=op,args=args)
 items=run('--host',[request(1,'status'),request(2,'tools'),request(3,'chart_create'),request(4,'cancel'),request(5,'permission_decide',id='none',decision='allow_once'),request(6,'permission_full_tools',enable=True,confirm='yes'),request(7,'permission_revoke')])
 assert items[0]['result']['bound']==False and len(items[1]['result'])==len(tools)==59
+assert items[0]['result']['version']=='2.1.0'
 assert not items[2]['ok'] and '文稿' in items[2]['error']
 assert items[3]['result']['cancelled']
 assert items[0]['result']['permission']=={'mode':'controlled','copyAllow':False,'fullTools':False}

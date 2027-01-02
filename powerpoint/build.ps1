@@ -4,7 +4,7 @@ param([switch]$TestOffice, [string]$Destination = "")
 $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath $PSScriptRoot
 if (!$Destination) { $Destination = Join-Path $PSScriptRoot "dist" }
-$edition = "PowerPoint-Live-v1.4.4-Windows-x64"
+$edition = "PowerPoint-Live-v2.1.0-Windows-x64"
 $stage = Join-Path $Destination ($edition + "-" + [guid]::NewGuid().ToString("N").Substring(0,8))
 [void][IO.Directory]::CreateDirectory($stage)
 function Confirm-Build([string]$Step) {
@@ -24,7 +24,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $out 'PowerPointLive.exe') -Destination $stage
     if (Test-Path "$out/WebView2Loader.dll") { Copy-Item "$out/WebView2Loader.dll" $stage }
 } finally { Pop-Location }
-Copy-Item -LiteralPath @('QA-v1.4.4.md','OFFICE-SIDECAR-ALIGNMENT.md','AGENT_WORKFLOW_SPEC.md','Tutorial.html','README.md','SPEC.md','examples','notices') -Destination $stage -Recurse
+Copy-Item -LiteralPath @('QA-v2.1.md','OFFICE-SIDECAR-ALIGNMENT.md','AGENT_WORKFLOW_SPEC.md','Tutorial.html','README.md','SPEC.md','examples','notices') -Destination $stage -Recurse
 [void][IO.Directory]::CreateDirectory((Join-Path $stage "tests"))
 Copy-Item -LiteralPath @("tests/windows-smoke.ps1","tests/window-sampler.ps1") -Destination (Join-Path $stage 'tests')
 & "$stage/PowerPointComBridge.exe" --self-test

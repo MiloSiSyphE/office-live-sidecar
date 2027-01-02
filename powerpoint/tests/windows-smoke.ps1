@@ -538,7 +538,7 @@ try {
         $hash = (Get-FileHash -LiteralPath $practice -Algorithm SHA256).Hash
         $status = Invoke-BridgeCommand 'status'
         $tools = @(Invoke-BridgeCommand 'tools')
-        Confirm-Test (-not $status.bound -and $status.tools -eq 59 -and $tools.Count -eq 59 -and $status.version -eq '1.4.4') 'clean session and MCP catalog'
+        Confirm-Test (-not $status.bound -and $status.tools -eq 59 -and $tools.Count -eq 59 -and $status.version -eq '2.1.0') 'clean session and MCP catalog'
         foreach ($tool in @('style_profile_read', 'style_fast_apply', 'optical_align')) {
             Confirm-Test ($tools.name -contains $tool) "MCP catalog contains $tool"
         }

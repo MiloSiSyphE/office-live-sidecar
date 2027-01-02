@@ -1,4 +1,4 @@
-# Excel CC Sidecar 0.7.4
+# Excel CC Sidecar 0.8.0
 
 Windows x64 桌面应用。Excel 和 Chat 是两个独立窗口。默认 Excel 在左，Chat 贴在右侧。你可以在 Excel 里选中单元格或图表，从 Chat 分析、编辑、回退上轮或导出日志。
 
@@ -10,7 +10,7 @@ Windows x64 桌面应用。Excel 和 Chat 是两个独立窗口。默认 Excel �
 
 1. **检查 ZIP。** 确认文件来源可信且允许运行。右键 ZIP，选择「属性 → 常规」。若有「解除锁定」或「取消阻止」(Unblock)，勾选后点「应用」和「确定」。没有该选项可直接解压。若组织策略阻止运行，请联系 IT。
 2. **完整解压。** 选择「全部解压」并指定新的本地目录。保留 `bin` 和 `resources`，不要从压缩包里直接运行程序，也不要和旧版文件混用。
-3. **打开教程。** 在本机浏览器打开体验包的 `Tutorial.html`，再双击同目录的 `Excel CC Sidecar v0.7.4.exe`。若从源码构建，教程和样本也在 `examples` 目录。
+3. **打开教程。** 在本机浏览器打开体验包的 `Tutorial.html`，再双击同目录的 `Excel CC Sidecar v0.8.0.exe`。若从源码构建，教程和样本也在 `examples` 目录。
 4. **导入副本。** 在 Chat 顶部点「＋」，选择 `CBT_Live_Raw.xlsx`。确认当前工作簿名，起始文件应只有一张 Raw 表、144 场直播、12 列，无预填公式或图表。拖放也会导入副本。直接连接已打开的 Excel 时，修改作用于当前打开的工作簿。
 5. **一条指令生成看板。** 点击教程首页的「复制指令」。在 Chat 输入框上方选择「高级」，粘贴并发送。第一次只需 Raw 副本，先清空旧引用，无需先建周报。
 
@@ -171,7 +171,7 @@ $sheet.PageSetup.FitToPagesTall = 1
 .\build.ps1
 ```
 
-脚本默认执行锁定依赖安装、.NET 单文件自包含发布、Bridge 与工作流复制、MCP 冒烟、前端和 C# 测试、Windows 下的 Rust 测试、Vite 编译、Tauri NSIS 打包和便携版 ZIP 生成。脚本会将 ZIP 解压到临时目录，逐个核对 SHA-256，在 Windows 上再对解压出的 Bridge 做协议测试。任一步失败都会停止。默认在 `artifacts` 输出 `Excel-CC-Sidecar-v0.7.4-Windows-x64.zip`，另生成 `artifacts\Excel-CC-Sidecar-v0.7.4-Windows-x64-setup.exe` 和 `artifacts\ExcelComBridge.exe`，并打印 SHA-256。只需免安装包时执行 `.\build.ps1 -PortableOnly`，跳过 NSIS。依赖未变时可用 `-ReuseNodeModules`。仓库中的手动 Windows CI 使用同一入口，不运行需要桌面 Excel 的测试。
+脚本默认执行锁定依赖安装、.NET 单文件自包含发布、Bridge 与工作流复制、MCP 冒烟、前端和 C# 测试、Windows 下的 Rust 测试、Vite 编译、Tauri NSIS 打包和便携版 ZIP 生成。脚本会将 ZIP 解压到临时目录，逐个核对 SHA-256，在 Windows 上再对解压出的 Bridge 做协议测试。任一步失败都会停止。默认在 `artifacts` 输出 `Excel-CC-Sidecar-v0.8.0-Windows-x64.zip`，另生成 `artifacts\Excel-CC-Sidecar-v0.8.0-Windows-x64-setup.exe` 和 `artifacts\ExcelComBridge.exe`，并打印 SHA-256。只需免安装包时执行 `.\build.ps1 -PortableOnly`，跳过 NSIS。依赖未变时可用 `-ReuseNodeModules`。仓库中的手动 Windows CI 使用同一入口，不运行需要桌面 Excel 的测试。
 
 ```powershell
 .\dev.ps1

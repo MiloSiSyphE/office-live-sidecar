@@ -385,7 +385,7 @@ try {
     $hello = Invoke-BridgeRequest 'initialize' @{
         protocolVersion = '2025-06-18'; capabilities = @{}; clientInfo = @{ name = 'excel-smoke'; version = '1' }
     }
-    Assert-Smoke ($hello.serverInfo.name -eq 'excel-live' -and $hello.serverInfo.version -eq '0.7.4') 'Unexpected server'
+    Assert-Smoke ($hello.serverInfo.name -eq 'excel-live' -and $hello.serverInfo.version -eq '0.8.0') 'Unexpected server'
     Send-BridgeMessage @{ jsonrpc = '2.0'; method = 'notifications/initialized' }
     $context = Invoke-ExcelTool 'get_active_context'
     Assert-Smoke ($context.selection.targetHwnd -eq [string]($hwnd -band 4294967295L)) 'MCP is not bound to the test window'

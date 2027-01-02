@@ -1,4 +1,4 @@
-# PowerPoint Live 1.4.4 · 开发说明
+# PowerPoint Live 2.1.0 · 开发说明
 
 ## 交互与执行
 
@@ -95,7 +95,7 @@ MCP 工具由 56 个增至 59 个（`style_profile_read`、`style_fast_apply`、
 
 ## 构建
 
-Windows x64 需要 Visual Studio C++ Build Tools、Windows SDK、稳定版 MSVC Rust 1.97+ 和 .NET SDK 8。在开发者 PowerShell 执行 .\build.ps1。默认仅构建和自检，-TestOffice 会操作真实 Office，须按 QA-v1.4.4.md 先隔离验收。开发模式用 .\dev.ps1。
+Windows x64 需要 Visual Studio C++ Build Tools、Windows SDK、稳定版 MSVC Rust 1.97+ 和 .NET SDK 8。在开发者 PowerShell 执行 .\build.ps1。默认仅构建和自检，-TestOffice 会操作真实 Office，须按 QA-v2.1.md 先隔离验收。开发模式用 .\dev.ps1。
 
 Linux 复现需要 .NET 8、Rust stable、x86_64-pc-windows-gnu target、MinGW-w64、PowerShell 7（pwsh，用于脚本测试）、Node、Python 3、Playwright 和 Chromium。
 

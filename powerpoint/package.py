@@ -12,7 +12,7 @@ def pe_check(f):
     assert b[pe:pe+6]==b'PE\0\0\x64\x86',f
 files=[release/'PowerPointLive.exe',release/'WebView2Loader.dll',root/'bridge-win/publish/PowerPointComBridge.exe']
 for f in files:pe_check(f)
-common=['QA-v1.4.4.md','OFFICE-SIDECAR-ALIGNMENT.md','AGENT_WORKFLOW_SPEC.md','README.md','Tutorial.html','tests/windows-smoke.ps1','tests/window-sampler.ps1','examples/Orders.tsv','examples/Practice.pptx','examples/W27.xlsx','examples/W28.xlsx','SPEC.md']
+common=['QA-v2.1.md','OFFICE-SIDECAR-ALIGNMENT.md','AGENT_WORKFLOW_SPEC.md','README.md','Tutorial.html','tests/windows-smoke.ps1','tests/window-sampler.ps1','examples/Orders.tsv','examples/Practice.pptx','examples/W27.xlsx','examples/W28.xlsx','SPEC.md']
 common.extend('notices/'+p.name for p in sorted((root/'notices').glob('*.txt')))
 portable={file.name:file for file in files}
 portable.update({name:root/name for name in common})
@@ -28,7 +28,7 @@ assert all(n in source for n in common+['build.ps1','src-tauri/Cargo.lock','brid
 assert not any(n.lower().endswith(('.exe','.dll','.env')) for n in source)
 sums=[]
 for label,manifest in [('Windows-x64',portable),('source',source)]:
-    file=dest/f'PowerPoint-Live-v1.4.4-{label}.zip'
+    file=dest/f'PowerPoint-Live-v2.1.0-{label}.zip'
     with zipfile.ZipFile(file,'w',zipfile.ZIP_DEFLATED,compresslevel=7) as z:
         for name,path in sorted(manifest.items()):
             z.write(path,name)
