@@ -382,7 +382,7 @@ internal static partial class Session
     static readonly List<string> usedTools=new();
     public static int Count=>undo.Count;
     static string Unique(string stem)=>Path.Combine(folder,ManagedName(stem)+"-"+DateTime.Now.ToString("HHmmssfff")+"-"+Guid.NewGuid().ToString("N")[..5]+".pptx");
-    static object Status()=>new {version="1.4.4",permission=PermissionState(),profile=Profile.Public(),pending,original=Office.Original,bindingId=Office.BindingId,bindingLost=Office.BindingLost,bound=Office.BoundPath!=null,path=Office.BoundPath,undo=Count,history,claude=Agent.Find()!=null,prefs=File.Exists(Prefs)?File.ReadAllText(Prefs):"",tools=Mcp.Ops.Count};
+    static object Status()=>new {version="2.1.0",permission=PermissionState(),profile=Profile.Public(),pending,original=Office.Original,bindingId=Office.BindingId,bindingLost=Office.BindingLost,bound=Office.BoundPath!=null,path=Office.BoundPath,undo=Count,history,claude=Agent.Find()!=null,prefs=File.Exists(Prefs)?File.ReadAllText(Prefs):"",tools=Mcp.Ops.Count};
     static void Log(string op,J a,string state,object? extra=null){
 
         try{
@@ -473,7 +473,7 @@ internal static partial class Session
         using(var log=new StreamWriter(z.CreateEntry("operations.jsonl").Open(),new UTF8Encoding(false)))
             foreach(string row in diagnostics)log.WriteLine(row);
         using var info=new StreamWriter(z.CreateEntry("info.json").Open());
-        info.Write(Wire.Dump(new{version="1.4.4",bound=Office.BoundPath!=null,pending=pending!=null,os=Environment.OSVersion.ToString(),claude=Agent.Find()!=null,undo=Count}));
+        info.Write(Wire.Dump(new{version="2.1.0",bound=Office.BoundPath!=null,pending=pending!=null,os=Environment.OSVersion.ToString(),claude=Agent.Find()!=null,undo=Count}));
         return new{path};
     }
     public static string PrepareScript(J a){

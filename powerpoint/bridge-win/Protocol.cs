@@ -119,7 +119,7 @@ internal static class Mcp
         object Ok(object result)=>new{jsonrpc="2.0",id,result};
         object Err(int code,string message)=>new{jsonrpc="2.0",id,error=new{code,message}};
         switch(method){
-            case "initialize":var v=param.S("protocolVersion");return Ok(new{protocolVersion=v is "2025-11-25" or "2025-06-18" or "2025-03-26" or "2024-11-05"?v:"2025-03-26",capabilities=new{tools=new{}},serverInfo=new{name="ppt-live",version="1.4.4"}});
+            case "initialize":var v=param.S("protocolVersion");return Ok(new{protocolVersion=v is "2025-11-25" or "2025-06-18" or "2025-03-26" or "2024-11-05"?v:"2025-03-26",capabilities=new{tools=new{}},serverInfo=new{name="ppt-live",version="2.1.0"}});
             case "tools/list":return Ok(new{tools=Catalog()});
             case "ping":return Ok(new{});
             case "tools/call":

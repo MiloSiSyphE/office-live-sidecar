@@ -309,7 +309,7 @@ try {
     Start-TestBridge '--mcp'
     Send-TestFrame @{jsonrpc='2.0';id=0;method='initialize';params=@{protocolVersion='2025-06-18';capabilities=@{};clientInfo=@{name='advanced-smoke';version='1'}}}
     $hello=Receive-TestFrame
-    if ($hello.result.serverInfo.version -ne '0.7.4') { throw 'Use the 0.7.4 Excel bridge.' }
+    if ($hello.result.serverInfo.version -ne '0.8.0') { throw 'Use the 0.8.0 Excel bridge.' }
     Send-TestFrame @{jsonrpc='2.0';method='notifications/initialized'}
     Start-TestTurn 1
     $context=Invoke-TestTool 'get_active_context' @{}

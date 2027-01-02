@@ -11,7 +11,7 @@ window.events={};window.ops=[];window.pickerCalls=[];window.pickerLanguage=[];wi
 window.styles={active:null,items:[]};window.snap=()=>JSON.parse(JSON.stringify(styles));
 window.prepare={canUpload:true,reason:null,notice:['完成后可用「回退上轮」撤销。'],estimate:{seconds:45,tokens:12000}};
 window.resolution=null;
-window.info={version:'1.4.4',claude:true,tools:59,bound:false,profile:{},history:[],permission:{mode:'controlled',copyAllow:false,fullTools:false}};
+window.info={version:'2.1.0',claude:true,tools:59,bound:false,profile:{},history:[],permission:{mode:'controlled',copyAllow:false,fullTools:false}};
 window.decideFail=false;window.decideReply=null;
 window.slide={name:'经营分析-Live-abcd12.pptx',total:2,slideId:257,slideIndex:2,shapes:[4,6,8,10].map((id,i)=>({id,kind:'文本',name:'数字 '+(i+1)}))};
 window.__TAURI__={event:{listen:async(k,f)=>events[k]=f},core:{invoke:async(name,{op,args,title,mode,kind,english})=>{
@@ -759,6 +759,7 @@ with sync_playwright() as p:
  emit('excel_state',None)
  click('settings')
  assert 'PowerPoint preferences' in page.locator('#settings').inner_text()
+ assert 'Version 2.1.0.' in page.locator('#info').inner_text()
  assert page.locator('#kind option').all_text_contents()==['Column','Bar','Line','Area','Pie','Doughnut','Stacked column','Stacked bar','Combo','Scatter']
  english_ui('#settings')
  page.locator('#prefs').fill('保留我的偏好')

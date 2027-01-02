@@ -1,6 +1,6 @@
 # Office Live Sidecar
 
-Excel CC Sidecar v0.7.4 · PowerPoint Live v1.4.4 · Office 开发规范 1.0.0
+当前源码为 Excel CC Sidecar v0.8.0 和 PowerPoint Live v2.1.0，待打包。下方下载链接指向已归档的 Windows 测试包。Office 开发规范版本为 1.0.0。
 
 在桌面 Office 里选中对象，在右侧 Chat 里告诉 Agent 要改什么。Excel 和 PowerPoint 均提供 Windows 便携测试包、源码与合成练习数据。
 
@@ -30,7 +30,7 @@ Excel Live Sidecar 自 v0.7.3 起更名为 Excel CC Sidecar。详见[更新日�
 
 ## 下载 PowerPoint Live
 
-PowerPoint Live v1.4.4 支持固定工作副本、跨页引用、光学对齐，以及可双击的嵌入 Excel 源表和原生图表配对。此版是 Windows x64 复测候选，真实侧栏验收待执行。
+归档的 PowerPoint Live v1.4.4 支持固定工作副本、跨页引用、光学对齐，以及可双击的嵌入 Excel 源表和原生图表配对。PR 前的 Windows 复测见 [QA-v2.1.md](powerpoint/QA-v2.1.md)。
 
 | 需要什么 | 从这里开始 |
 | --- | --- |

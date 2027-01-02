@@ -13,6 +13,10 @@ function New-PortableBundle([string]$Version, [string]$OutputDirectory) {
         'Tutorial.html' = Join-Path $Root 'examples/Tutorial.html'
         'CBT_Live_Raw.xlsx' = Join-Path $Root 'examples/CBT_Live_Raw.xlsx'
     }
+    $loader = Join-Path $AppRelease 'WebView2Loader.dll'
+    if (Test-Path -LiteralPath $loader -PathType Leaf) {
+        $files['WebView2Loader.dll'] = $loader
+    }
     try {
         [void][IO.Directory]::CreateDirectory((Join-Path $folder 'bin'))
         [void][IO.Directory]::CreateDirectory((Join-Path $folder 'resources'))

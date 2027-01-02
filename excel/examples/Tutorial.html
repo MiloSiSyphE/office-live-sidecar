@@ -120,7 +120,7 @@ th,td{padding:7px 10px;border:1px solid #e2e8f1;text-align:right}th{font-weight:
 <body>
 <header class="top">
 <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#1e2c47"/><rect x="5.5" y="6.5" width="13" height="19" rx="2" fill="#f1f5ff"/><path stroke="#1e2c47" stroke-width="1.6" d="M5 13h14M5 19h14M12 13v13"/><rect x="21" y="6.5" width="5.5" height="19" rx="2" fill="#819fff"/><circle cx="23.75" cy="10" r="1.15" fill="white"/></svg>Excel CC Sidecar <small>操作教程</small></div>
-<div class="actions"><span>Windows x64</span><span class="pill">v0.7.4</span><button data-jump="dashboard">综合看板</button><button data-jump="fork">选择路线</button><button id="print">打印全部</button></div>
+<div class="actions"><span>Windows x64</span><span class="pill">v0.8.0</span><button data-jump="dashboard">综合看板</button><button data-jump="fork">选择路线</button><button id="print">打印全部</button></div>
 </header>
 <main>
 <aside><div class="progress">练习进度<b id="count"></b></div><div class="track"><span id="bar"></span></div><nav id="nav" aria-label="教程目录"></nav><button id="reset">重置进度</button></aside>
@@ -326,15 +326,15 @@ check('DashPayRefund 应是支付额主轴、退款金额率次轴。两系列�
 fold('再试一次忙碌和引用失效','<p>写好草稿，进入 Excel 编辑模式。如果 Excel 暂时拒绝读取，先按 Esc 退出，等自动复查。草稿和固定项应保留，仍需手动发送。</p><p>在练习副本改名一张图后，检查有问题的引用是否单独标出。选中新图，点「重新绑定」，核实预览，再点「确认绑定当前选区」。切换工作簿或回退到恢复副本后，按需重新添加引用。不会自动改写到当前活动单元格。</p>')+
 '<div class="baseline">练完请清空固定引用。还可以<button data-jump="fork">查看图表或分析路线</button>。这两条路线需要含 A:G 七列的完整周报，建议从新的 Raw 副本开始。</div>');
 add('start','S','解锁并解压 ZIP','先解除 ZIP 锁定，再完整解压','先完成首次启动，导入样本就能体验高级模式。',
-'<div class="pack">'+zipMark+'<div><strong>Excel-CC-Sidecar-v0.7.4-Windows-x64.zip</strong><p>便携版 · 含主程序、Excel 桥接程序、原始数据和这份离线教程</p></div></div>'+
+'<div class="pack">'+zipMark+'<div><strong>Excel-CC-Sidecar-v0.8.0-Windows-x64.zip</strong><p>便携版 · 含主程序、Excel 桥接程序、原始数据和这份离线教程</p></div></div>'+
 op(1,'在 Windows 里找到刚下载的 ZIP','先确认下载来源可信、组织允许运行此未签名程序。右键压缩包，打开「属性」的「常规」页，在底部找「解除锁定」或「取消阻止」（Unblock）。')+
 flow('右键 ZIP','属性','常规','*勾选 Unblock','应用','确定')+
 op(2,'右键 ZIP，选择「全部解压」','解压到有写入权限的新文件夹。若已经解压过，请在解除锁定后重新解压到空文件夹。不要直接在压缩包里启动，也别单独移动 EXE。')+
-op(3,'核对文件和运行环境','打开 <code>Excel CC Sidecar v0.7.4</code> 文件夹。应同时看到主程序、<code>bin</code>、<code>resources</code>、<code>CBT_Live_Raw.xlsx</code>、<code>README.txt</code> 和 <code>Tutorial.html</code>。使用 Windows x64、桌面版 Excel、WebView2 及已登录且可用的 Claude Code。教程可离线阅读，Chat 需要模型服务。')+
+op(3,'核对文件和运行环境','打开 <code>Excel CC Sidecar v0.8.0</code> 文件夹。应同时看到主程序、<code>bin</code>、<code>resources</code>、<code>CBT_Live_Raw.xlsx</code>、<code>README.txt</code> 和 <code>Tutorial.html</code>。使用 Windows x64、桌面版 Excel、WebView2 及已登录且可用的 Claude Code。教程可离线阅读，Chat 需要模型服务。')+
 fold('没有 Unblock 或公司电脑阻止启动','<p>没有这个复选框时，可在来源可信、策略允许的前提下继续正常解压。如果 Windows 或企业策略阻止运行，保留提示并联系 IT，不要关闭安全保护。可参阅 <a href="https://learn.microsoft.com/zh-cn/powershell/module/microsoft.powershell.utility/unblock-file?view=powershell-7.5" rel="noreferrer" target="_blank">Microsoft 关于文件解除锁定的说明</a>。</p>')+
 '<div class="baseline">双击主程序，点「＋」导入随包的 <code>CBT_Live_Raw.xlsx</code>。<button data-jump="dashboard">返回复制综合看板指令 →</button></div>');
 add('open','S','打开副本与贴合','把 Excel 和 Chat 放在一起','两个独立窗口可以分开移动。让 Excel 留在左侧，用右侧 Chat 引用你选中的单元格。',
-op(1,'导入随包的原始数据','双击 <code>Excel CC Sidecar v0.7.4.exe</code>。点击「选择文件」或顶部的 ＋，选择同目录的 <code>CBT_Live_Raw.xlsx</code>。等工作副本在 Excel 打开，确认顶部「已固定」、文件名和「副本」标记。练习期间只对该副本操作。')+
+op(1,'导入随包的原始数据','双击 <code>Excel CC Sidecar v0.8.0.exe</code>。点击「选择文件」或顶部的 ＋，选择同目录的 <code>CBT_Live_Raw.xlsx</code>。等工作副本在 Excel 打开，确认顶部「已固定」、文件名和「副本」标记。练习期间只对该副本操作。')+
 fold('Excel 已打开，但固定失败','<p>保留 Excel 窗口，退出单元格编辑并处理 Excel 弹窗。在错误卡点「重试固定已有副本」，通过「连接」打开的原件请点「重试固定所选原件」。不要重复点 ＋，每次导入都会创建新副本。</p><p>若已关闭、另存或重开文件，请重新选择目标。仍失败时请导出日志，记录失败阶段和 HRESULT。只有顶部显示「已固定」后才能对目标发送任务。</p>')+
 fold('切换界面语言','<p>首次启动默认中文。点应用工具栏或设置中的 EN 切换到英文，点「中文」切回。重新打开应用时沿用上次选择。切换时工作簿、草稿和对话原文不变。本教程保留中文。</p>')+
 preview('failed','重试固定已有副本','先核对要固定的文件名与完整路径。重试复用刚才已打开的工作副本，原会话只在新目标校验通过后切换。')+
@@ -386,7 +386,7 @@ ask('只调整周报的显示格式。B2:D13 与 G2:G13 用 #,##0.00，E2:E13 �
 op(4,'整理行列','用「格式 → 整理对齐与间距」，默认不调整行列大小。需要自适应时，先在「Excel 操作偏好 → 格式」勾选自动调整并保存，或把要求写进草稿。发送前检查对整行、整列和下方图表位置的影响。如果出现 ####，先检查列宽。遇到合并单元格或隐藏行列时，请先跳过自动适应。')+
 fold('加练 · 日期格式与文本 ID','<p>在工作副本中选中 Raw!A2:B145，打开「格式 → 统一数字与日期」。用下方文字替换草稿。</p>'+ask('仅对 Raw!B2:B145 中确认是日期且不含时间的数字设置 yyyy-mm-dd。遇到文本日期先报告并跳过，保留 A 列场次 ID，绝不改值。')+'<p>确认 A2 仍为 LS0001，B2 显示 2026-10-06。</p>'));
 add('fork','S','选择练习路线','你想先看到什么？','两条路线共用同一张周报。任选一条做完，再回到这里走另一条。页面内预览使用样本数据，不会操作你的 Excel。',
-'<div class="baseline">v0.7.4 另有独立练习，可从原始样本直接开始<button data-jump="dashboard">搭建联动看板</button>，再<button data-jump="references">联合调试四处引用</button>。</div>'+tiles+baseline+demo('开始前核对 · W09',stats(['支付额','29,519.42'],['净成交额','22,748.31'],['退款金额率','22.94%']),'如果数据不一致，先核对 Raw!L102 与 L103 的值，以及周报第 10 行的公式。')+
+'<div class="baseline">v0.8.0 另有独立练习，可从原始样本直接开始<button data-jump="dashboard">搭建联动看板</button>，再<button data-jump="references">联合调试四处引用</button>。</div>'+tiles+baseline+demo('开始前核对 · W09',stats(['支付额','29,519.42'],['净成交额','22,748.31'],['退款金额率','22.94%']),'如果数据不一致，先核对 Raw!L102 与 L103 的值，以及周报第 10 行的公式。')+
 fold('每次发送前，核对三件事','<p>① 顶部是否为本次练习副本。② 固定引用是否与当前目标一致。所有手动添加的引用都会跨轮保留。更换目标前，请点 × 移除或点「清空」。③ 写入方案会不会覆盖已有数据。用下面的提示替换菜单草稿即可，无需重复发送。</p>'));
 add('trend','A','另画三系列对比图','再用三条线拆解变化','这一节在「图集」新建 LiveTrend，保留周报里的单系列 NetTrend。观察蓝色支付额和深色净成交额的距离。当两者分开时，看看橙色退款额发生了什么。',
 baseline+demo('每周成交与退款 · USD',selector('trend',['带标记折线图','折线图','净成交额面积图']),'W09 的支付额略升，净成交额却明显下探。面积图只显示一个系列，避免遮挡。','可切换')+
@@ -526,7 +526,7 @@ function chapter(p,all=false){
  const footer='<div class="stepfooter"><button data-prev '+(p.id==='dashboard'?'disabled':'')+'>← 上一步</button>'+
   (p.id==='fork'?'<span class="weak">点击上方路线开始</span>':'<button class="go" data-next>'+(p.id==='logs'?'完成练习 ✓':p.id==='references'?'完成并查看日志 →':p.id==='dashboard'?'练习四处引用 →':p.id==='format'?'完成并选择路线 →':p.id==='memo'||p.id==='pivotchart'?'完成并练习回退 →':'完成并继续 →')+'</button>')+'</div>'+
   '<p class="trail">练习进度由本页记录 · 与 Excel 工作簿相互独立</p>';
- return '<section class="chapter"><div class="stepcap"><b>'+p.group+' · '+p.seq+'</b>'+groups[p.group]+'<small>v0.7.4</small></div><h1>'+p.title+'</h1><p class="lead">'+p.lead+'</p>'+p.body+(all?'':footer)+'</section>';
+ return '<section class="chapter"><div class="stepcap"><b>'+p.group+' · '+p.seq+'</b>'+groups[p.group]+'<small>v0.8.0</small></div><h1>'+p.title+'</h1><p class="lead">'+p.lead+'</p>'+p.body+(all?'':footer)+'</section>';
 }
 function render(focus=true){
  if(current.group==='A'||current.group==='B')route=current.group;

@@ -68,7 +68,7 @@ assert.deepEqual(lines.map(x => x.id), [1, 'tools', 3, 4, 5, null, 7, 0, 8, 9, 1
 assert(lines.every(x => x.jsonrpc === '2.0' && !!x.result !== !!x.error));
 assert.equal(lines[0].result.protocolVersion, '2025-06-18');
 assert(lines[0].result.capabilities.tools);
-assert.equal(lines[0].result.serverInfo.version,'0.7.4');
+assert.equal(lines[0].result.serverInfo.version,'0.8.0');
 const { tools } = lines[1].result;
 assert.deepEqual(tools.map(t => t.name).sort(), expected.sort());
 for (const { inputSchema: s } of tools) {

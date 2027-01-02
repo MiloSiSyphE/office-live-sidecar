@@ -5,7 +5,7 @@ for await(const line of createInterface({input:process.stdin})){
  const {id,method,params}=JSON.parse(line);
  if(id===undefined)continue;
  let result={};
- if(method==='initialize')result={protocolVersion:params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'excel-live',version:'0.7.4'}};
+ if(method==='initialize')result={protocolVersion:params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'excel-live',version:'0.8.0'}};
  if(method==='tools/list')result={tools:JSON.parse(process.env.NAMES).map(name=>({name,description:'Mock, no Excel instance',inputSchema:{type:'object',properties:{}}}))};
  if(process.env.SIDE_TEST && method==='tools/call' && params.name==='plan_task'){
    const base=process.env.SIDE_TEST+'/';

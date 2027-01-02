@@ -118,7 +118,7 @@ function Test-WeeklyReport($Imported) {
             protocolVersion='2025-06-18'; capabilities=@{}; clientInfo=@{name='weekly-smoke';version='1'}
         }}
         $hello = Read-FixturePacket $mcp
-        if ($hello.result.serverInfo.version -ne '0.7.4') { throw 'Use the v0.7.4 bridge.' }
+        if ($hello.result.serverInfo.version -ne '0.8.0') { throw 'Use the v0.8.0 bridge.' }
         Send-FixturePacket $mcp @{jsonrpc='2.0';method='notifications/initialized'}
         $context = Invoke-FixtureTool 'get_active_context' @{}
         if ($context.workbook -ne $name -or $context.sheet -ne 'Raw' -or $context.sheets.Count -ne 1 -or
