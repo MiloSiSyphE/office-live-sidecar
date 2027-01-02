@@ -43,7 +43,7 @@ export function Preview({ selection, id='selection-preview' }: { selection: Exce
 }
 
 export function SelectionCapsule({ status, canAttach, attach, retry }: Props) {
-  const [expanded, setExpanded] = useState(()=>window.innerHeight > 490)
+  const [expanded, setExpanded] = useState(false)
   const s = status.watchError ? null : status.selection
   const ref = reference(s)
   const object = ref && s?.object || null
@@ -53,7 +53,7 @@ export function SelectionCapsule({ status, canAttach, attach, retry }: Props) {
     : !status.excel ? tr('请打开 Excel 工作簿','Open an Excel workbook')
     : s && !ref ? tr('无法引用此名称或地址','Cannot reference this name or address') : tr('请在 Excel 中选择单元格或对象','Select cells or an object in Excel')
   return (
-    <section className="selection px-3" aria-label={tr('当前选区','Current selection')}>
+    <section className="selection" aria-label={tr('当前选区','Current selection')}>
       {status.watchError ? (
         <div className="watch-message flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs" role="status">
           <span className="line-clamp-2 min-w-0 flex-1 break-words select-text" title={systemText(status.watchError)}>
@@ -79,7 +79,7 @@ export function SelectionCapsule({ status, canAttach, attach, retry }: Props) {
           </span>
         </button>
       )}
-      <div className="flex min-h-9 items-center justify-between text-xs">
+      <div className="flex min-h-6 items-center justify-between text-xs">
         <button className="flex items-center gap-1" type="button" disabled={!available}
           aria-expanded={available && expanded} aria-controls="selection-preview"
           onClick={() => setExpanded(prev => !prev)}>

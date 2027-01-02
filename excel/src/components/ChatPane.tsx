@@ -1,17 +1,19 @@
 import { tr, systemText } from '../i18n'
 import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
-import { ArrowUp, ChartColumn, ChevronRight, CodeXml, FileSearch, MessageSquarePlus, ScanLine, Sparkles, Square, Table2, X } from 'lucide-react'
-import { citation, objectKinds, type Binding, type ExcelSelection } from '../selection'
+import { ArrowUp, ChartColumn, ChevronRight, FileSearch, MessageSquarePlus, ScanLine, Sparkles, Square, Table2, X } from 'lucide-react'
+import { objectKinds, type Binding, type ExcelSelection, type Status } from '../selection'
 import type { ExcelPreferences } from '../preferences'
 import { objectTasks } from '../object-tasks'
 import { objectIcon } from './ObjectPreview'
 import { Plus, PencilLine, Paintbrush, Undo2 } from 'lucide-react'
 import { useChat } from '../use-chat'
 import { useReferences } from '../use-references'
+import { SelectionCapsule } from './SelectionCapsule'
 import { ReferenceTray, TaskModeControl } from './ReferenceTray'
 import { keyOf, matchMention, mentionText, referenceTitle, roleNames, type Pinned, type TaskMode } from '../references'
-import { chatNotice, type RewindResult } from '../chat'
+import { chatNotice, cliConnectionIssue, type RewindResult } from '../chat'
 import { RewindDialog } from './RewindDialog'
+import { GettingStartedSteps } from './WorkbookImport'
 import { Approval, Sheet, Tasks, type Panel } from './ChatPanels'
 import { dashboardStatus, workbookKey } from '../dashboard-state'
 import './chat.css'
@@ -30,6 +32,9 @@ interface Props {
   available:boolean
   preferences?:ExcelPreferences
   selection:ExcelSelection | null
+  status:Status
+  attachSelection:()=>void
+  retrySelection?:()=>void
   onReady:(ready:boolean)=>void
   onRunning:(running:boolean)=>void
   onRewound:(result:RewindResult)=>void
@@ -45,7 +50,15 @@ function suggestions() { return [
   { icon:FileSearch,needsRange:false,title:tr('检查公式','Check formulas'),hint:tr('定位错误和可能的覆盖','Errors and overwrites'),prompt:tr('请只读诊断当前工作表，检查错误值、循环引用和可能被手填数字覆盖的公式，按单元格说明修复建议。','Inspect this sheet for errors, circular references and formulas that may have been overwritten with numbers. Suggest fixes by cell, without editing.') },
   { icon:Table2,needsRange:false,title:tr('梳理工作簿','Explore workbook'),hint:tr('查看表间关系和关键字段','Links and key fields'),prompt:tr('请梳理当前工作簿，列出工作表、数据规模、关键字段和跨表引用关系。只读，不修改工作簿。','Describe this workbook. List the sheets, data sizes, key fields and cross-sheet references without changing it.') },
 ] }
-export function ChatPane({ref,editing,binding,available,preferences,selection,onReady,onRunning,onRewound,notify,reset,report,importing,hideReport}:Props) {
+export async function submitVerifiedDraft(refs:Pick<ReturnType<typeof useReferences>,'verify'|'setRows'>,
+  submit:(references:Pinned[])=>Promise<boolean>) {
+  const refreshed=await refs.verify(true)
+  if (!refreshed || !await submit(refreshed)) return false
+  refs.setRows([])
+  return true
+}
+
+export function ChatPane({ref,editing,binding,available,preferences,selection,status,attachSelection,retrySelection,onReady,onRunning,onRewound,notify,reset,report,importing,hideReport}:Props) {
   const chat = useChat(binding.bindingId,binding.valid,onReady,notify)
   const input = useRef<HTMLTextAreaElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -61,6 +74,8 @@ export function ChatPane({ref,editing,binding,available,preferences,selection,on
   const [submitting,setSubmitting] = useState(false)
   const [rewinding,setRewinding] = useState(false)
   const [receipt,setReceipt] = useState<RewindResult|null>(null)
+  const connectionIssue=chat.reason && cliConnectionIssue(chat.reason)
+  const connectedModel=binding.valid && chat.phase==='connected' ? chat.model : ''
   const last = chat.turns.at(-1)
   const running = rewinding || submitting || chat.active || chat.locking || chat.stopping || !!chat.permission
   const dashboard=binding.valid && last && (!importing && !submitting && !rewinding && !receipt)
@@ -112,7 +127,7 @@ export function ChatPane({ref,editing,binding,available,preferences,selection,on
   useLayoutEffect(()=>{
     const node = list.current
     if (node && chat.turns.length && atEnd.current) node.scrollTop = node.scrollHeight
-    if (node && report) node.querySelector('.import-card')?.scrollIntoView({block:'nearest'})
+    if (node && report && chat.turns.length) node.querySelector('.import-card')?.scrollIntoView({block:'nearest'})
   },[chat.turns,chat.permission,!!report])
   useEffect(()=>{
     const node = list.current
@@ -153,13 +168,7 @@ export function ChatPane({ref,editing,binding,available,preferences,selection,on
     atEnd.current = true
     setSubmitting(true)
     const message = (quote ? tr('引用先前回答','Previous reply')+'\n> '+quote.replaceAll('\n','\n> ')+'\n\n' : '')+text.trim()
-    const refreshed=await refs.verify(true)
-    if (!refreshed) {
-      setSubmitting(false)
-      focus()
-      return
-    }
-    if (await chat.submit(message,refreshed,mode,workbookKey(selection))) {
+    if (await submitVerifiedDraft(refs,rows=>chat.submit(message,rows,mode,workbookKey(selection)))) {
       setCaret(-1)
       setReceipt(null)
       setText('')
@@ -200,9 +209,9 @@ export function ChatPane({ref,editing,binding,available,preferences,selection,on
       <div className="chat-head">
         <span className="speech-mark" aria-hidden="true"/>
         <h2>Claude Code</h2>
-        <span className="chat-phase truncate" title={chat.model || undefined} role="status">
+        <span className="chat-phase truncate" title={connectedModel || undefined} role="status">
           <i className={'status-dot '+(!binding.valid?'closed':chat.phase==='connected' ? 'running' : chat.phase)}/>
-          {!binding.valid ? tr('连接已暂停','Paused') : chat.phase==='starting' ? tr('连接中','Connecting') : chat.phase==='closed' ? tr('已断开','Disconnected') : chat.model || tr('已连接','Connected')}
+          {!binding.valid ? tr('连接已暂停','Paused') : chat.phase==='starting' ? tr('连接中','Connecting') : chat.phase==='closed' ? (connectionIssue ? connectionIssue.short : tr('已断开','Disconnected')) : connectedModel || tr('已连接','Connected')}
         </span>
         <button className="tool rewind-button" disabled={!canRewind} onClick={()=>setRewinding(true)}
           title={!last ? tr('还没有可回退的对话','No turn to rewind yet') : running || importing ? tr('请等当前操作结束后再回退','Wait for this action to finish before rewinding') : tr('预览并回退最近一轮对话和 Excel 操作','Preview and rewind the last turn and Excel changes')}>
@@ -214,14 +223,14 @@ export function ChatPane({ref,editing,binding,available,preferences,selection,on
         const node=e.currentTarget
         atEnd.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48
       }}>
-        {!chat.turns.length && !report && binding.valid && (
-          <div className="greeting">
+        {!chat.turns.length && binding.valid && (
+          <div className={report?'greeting with-report':'greeting'}>
             <div className="hero"><ContextIcon size={19} strokeWidth={1.8}/></div>
             <h3>{object ? tr('想如何处理这个'+objectKinds[object.kind]+'？','What would you like to do with this '+objectKinds[object.kind]+'?') : tr('想从这张表里了解什么？','What would you like to know about this sheet?')}</h3>
-            <p>{object ? tr('选任务或按 Alt+L 固定对象，可连续追问。','Choose a task or press Alt+L to pin the object for follow-ups.') : tr('点击上方选区或按 Alt+L 引用，再输入问题。','Click the selection above or press Alt+L to reference it, then ask a question.')}</p>
+            <GettingStartedSteps bound original={binding.kind==='original'}/>
             <div className="suggestions">
               {shortcuts.map(({icon:Icon,title,hint,prompt,needsRange})=>(
-                <button type="button" key={title} disabled={needsRange && !pinned && !target} onClick={()=>choose(prompt,needsRange && target || undefined)}>
+                <button type="button" key={title} disabled={running || importing || needsRange && !pinned && !target} onClick={()=>choose(prompt,needsRange && target || undefined)}>
                   <Icon size={16}/><span>{title}</span><small>{hint}</small><ChevronRight size={14}/>
                 </button>
               ))}
@@ -250,15 +259,18 @@ export function ChatPane({ref,editing,binding,available,preferences,selection,on
         </div>
         <button className="tool" aria-label={tr('关闭回退提示','Dismiss rewind notice')} onClick={()=>setReceipt(null)}><X size={14}/></button>
       </div>}
-      {binding.valid && chat.reason && <div className="chat-offline"><span>{chatNotice(chat.reason)}</span><button onClick={transition}>{tr('重新连接','Reconnect')}</button></div>}
+      {binding.valid && chat.reason && <div className="chat-offline"><div>{chatNotice(chat.reason)}{connectionIssue && <details><summary>{tr('诊断详情','Diagnostic details')}</summary>{connectionIssue.detail}</details>}</div><button onClick={transition}>{tr('重新连接','Reconnect')}</button></div>}
       {binding.valid && chat.permission ? <Approval key={chat.permission.requestId} permission={chat.permission}
-          targets={targets.map(r=>citation(r.selection)).filter(Boolean).join(tr('、',', '))} reply={chat.reply} stop={chat.stop}/> :
+          targets={last?.targets} reply={chat.reply} stop={chat.stop}/> :
         <div className="composer">
           <TaskModeControl mode={mode} change={setMode} disabled={running || importing || !binding.valid}/>
           {!!quote && <details className="draft-quote">
             <summary>{tr('引用追问 · ','Quote · ')}{quote.slice(0,26)}{quote.length>26 && '…'}</summary>
             <p>{quote}</p><button onClick={()=>setQuote('')}>{tr('移除引文','Remove quote')}</button>
           </details>}
+          {binding.valid && <SelectionCapsule key={binding.bindingId} status={status}
+            canAttach={available && !!selection && !running && !importing && chat.phase==="connected"}
+            attach={attachSelection} retry={retrySelection}/>}
           {binding.valid && pinned && <ReferenceTray refs={refs} selection={selection} disabled={running || importing || !binding.valid} insert={insert}/>}
           <div className="mention-field">
             {mention && <ul role="listbox" className="mention-list" id="mentions" aria-label={tr('提及引用','Mention a reference')}>
@@ -303,7 +315,6 @@ export function ChatPane({ref,editing,binding,available,preferences,selection,on
             <button type="button" disabled={!available || running || importing} onClick={()=>openPanel('数据透视表')} aria-label={tr('数据透视表','PivotTables')}><Table2 size={15}/>{tr('透视表','Pivot')}</button>
             <button type="button" disabled={!available || running || importing} onClick={()=>openPanel('图表')}><ChartColumn size={15}/>{tr('图表','Charts')}</button>
             <button type="button" disabled={!available || running || importing} onClick={()=>openPanel('格式')} title={tr('统一表格或图表样式','Format a table or chart')}><Paintbrush size={15}/>{tr('格式','Format')}</button>
-            <button type="button" disabled={!available || running || importing} onClick={()=>openPanel('VBA 宏')} aria-label={tr('VBA 宏','VBA macros')}><CodeXml size={16}/>VBA</button>
             {chat.active ?
               <button className="send" type="button" title={tr('停止生成','Stop generation')} aria-label={tr('停止生成','Stop generation')} disabled={chat.stopping} onClick={chat.stop}>
                 <Square size={12} fill="currentColor"/>
@@ -314,7 +325,7 @@ export function ChatPane({ref,editing,binding,available,preferences,selection,on
           </div>
         </div>
       }
-      {binding.valid && panel && <Tasks preferences={preferences} name={panel} context={panelTarget} close={()=>setPanel(null)} choose={choose}/>}
+      {binding.valid && panel && <Tasks preferences={preferences} name={panel} context={panelTarget} openVba={()=>setPanel('VBA 宏')} close={()=>setPanel(null)} choose={choose}/>}
       {rewinding && last && <RewindDialog turn={last} hasDraft={!!text.trim() || !!quote}
         preview={chat.previewRewind} apply={chat.rewind} done={rewound} close={()=>setRewinding(false)}/>}
       {binding.valid && confirm && <Sheet title={tr('开始新对话？','Start a new chat?')} close={()=>setConfirm(false)}>

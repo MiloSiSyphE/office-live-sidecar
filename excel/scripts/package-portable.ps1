@@ -10,7 +10,6 @@ function New-PortableBundle([string]$Version, [string]$OutputDirectory) {
         "$base.exe" = Join-Path $AppRelease 'excel-live-sidecar.exe'
         'bin/ExcelComBridge.exe' = $Published
         'resources/AGENT_WORKFLOW_SPEC.md' = Join-Path $Root 'AGENT_WORKFLOW_SPEC.md'
-        'resources/pty-LICENSE.txt' = Join-Path $Root 'src-tauri/tauri-plugin-pty/LICENSE'
         'Tutorial.html' = Join-Path $Root 'examples/Tutorial.html'
         'CBT_Live_Raw.xlsx' = Join-Path $Root 'examples/CBT_Live_Raw.xlsx'
     }

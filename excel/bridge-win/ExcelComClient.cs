@@ -74,8 +74,8 @@ internal sealed partial class ExcelComClient(ComScope scope, Com app, Com book, 
             "vba_list_modules" => client.ListModules(),
             "vba_upsert_module" => client.UpsertModule(),
             "vba_run_macro" => client.RunMacro(),
-            var name when VisualTools.Contains(tool) => client.RunVisual(name),
-            var name when DrawingTools.Contains(tool) => client.RunDrawing(name),
+            var name when VisualTools.All.Contains(tool) => client.RunVisual(name),
+            var name when DrawingTools.All.Contains(tool) => client.RunDrawing(name),
             var name when SheetTools.All.Contains(tool) => client.SheetDispatch(name),
             _ => throw new ArgumentException("Unknown tool")
         };

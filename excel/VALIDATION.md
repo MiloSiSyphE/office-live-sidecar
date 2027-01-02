@@ -1,3 +1,80 @@
+# Excel CC Sidecar 架构升级验证（开发中，未发布）
+
+## PR 前 Windows 实机复测
+
+Excel CC Sidecar 0.7.4，Windows 11 与 Office 16，使用合成工作簿。D 为桌面证据，D + L 为真实模型参与的桌面证据，模型仅用 **DeepSeek 4 Flash**。下表按实测提交保留复测结果。
+
+| 实测提交 | 场景 | 结果 | 实际观察 | 证据 |
+| --- | --- | --- | --- | --- |
+| `2e29057`、`cd4ddf5` | Phase 1B 窗口贴合与提示 | 通过 | 从 Notepad 切回 Excel 后，侧栏恢复正确的窗口层叠顺序。CLI 未登录显示中文恢复引导，英文页脚显示 `Contact: Milo Zhuang`。 | D |
+| `cd4ddf5` | Phase 1B P1B-03 初次图表核对 | 失败 | 改用正确图名后，先前的错图名失败仍留在复核结论中。 | D + L |
+| `70f2979` | Phase 1B P1B-03 修复复测 | 通过 | 在相同工作表和范围内用正确图名复核后，已纠正的失败项消解。仍未找到图表时保留失败并显示中文错误。 | D + L |
+| `2e29057`、`cd4ddf5` | Phase 2 选区与引用 | 通过 | 底部选区胶囊显示当前范围，发送被接受后清空本轮引用。 | D |
+| `cd4ddf5` | Phase 3 上手引导 | 通过 | 三步引导和场景卡通过桌面复核。 | D |
+| `cd4ddf5` | Windows 冒烟脚本 | 通过 | `excel-smoke.ps1`、`anchor-rot-smoke.ps1`、`anchor-smoke.ps1`、`hidden-smoke.ps1`、`advanced-smoke.ps1` 均通过。 | D |
+| `cd4ddf5` | `excel-smoke.ps1 -IncludeVba` | 阻塞 | Office 信任中心默认策略阻止访问 VBA 项目，保留原策略，未改注册表。 | D |
+
+上述实机复测的 Office 崩溃数为 0。下方保留前序批次的结果和独立验收条件。
+
+## Windows 第 5 轮与收口复测
+
+实机基线为 `review-project-architecture` 分支的 `d8aa493`，应用版本 0.7.4。测试在 Windows 11 与 Office 16 上使用合成工作簿。Excel 五项实机脚本均未调用模型。同批 PowerPoint 视觉评审限于 **DeepSeek 4 Flash**，其 L 证据见 PowerPoint 验收记录。证据标记为 M（模拟）、F（文件）、D（桌面）、L（真实模型）。
+
+| 场景 | 结果 | 观察与差异 | 证据 |
+| --- | --- | --- | --- |
+| 零 COM Sink 实机回归 | 通过 | `scripts/excel-smoke.ps1`、`scripts/anchor-rot-smoke.ps1`、`scripts/anchor-smoke.ps1`、`scripts/hidden-smoke.ps1`、`scripts/advanced-smoke.ps1` 全部退出 0，stderr 为空，新增 `EXCEL.EXE` 崩溃为 0。 | D |
+| ROT 撤销与退出 | 通过，原有非致命警告 | `anchor-rot-smoke.ps1` 两次均通过全部断言，桥接退出 0。清理阶段两次收到 stdout EOF 等待警告，管道仍被派生的 Excel 持有。 | D |
+| 收口改动 | 通过 | 导入改用 ShellExecute 启动已解析的 Excel 程序。ROT 冒烟核对撤销回执和进程退出码后释放句柄。模拟子进程持有 stdout 时仍能核对退出，错误绑定、非零退出码和失败撤销均被拒绝。 | M |
+| 收口离线矩阵 | 通过 | 根测试 11 项、BridgeChecks、49 工具 MCP、Named Pipe 冒烟、前端 55 项、生产构建和浏览器交互通过。Excel Core COM 守卫及自测通过。Rust Windows GNU 目标含测试代码的交叉检查通过，交叉检查禁用了打包用的可执行文件注入。全部 17 个 PowerShell 脚本通过语法检查。 | M、F |
+| 收口版本实机复跑 | 未执行 | 待复跑 `scripts/anchor-rot-smoke.ps1`，核对两个 ROT 所有者正常撤销、退出 0 且没有 stdout EOF 等待警告。 | D 待补 |
+
+`-IncludeVba`、Linux 专用环境、部分故障注入子项及完整 Windows 原生构建和打包均未纳入本轮实机结论。
+
+## 前序离线验收
+
+2027 年 1 月 1 日　·　在 macOS 上用 .NET 8、Node 24 与 Rust 1.101 做离线验证，未接触桌面 Excel、Claude Code 或 Windows
+
+**范围。** 解耦核心层中的业务样例、清除 PTY 与 xterm 残留、划分并守卫 COM-free 边界、新增单长驻 STA Host 与仅限当前用户的命名管道。全部 49 个 MCP 工具的名称与参数校验不变，旧的 `--mcp` 路径保留。不涉及 `powerpoint/` 与 `releases/`。
+
+## 实测结果
+
+| 项目 | 命令 | 结果 |
+| --- | --- | --- |
+| 根目录测试 | `python3 -B -m unittest discover -s tests -v` | 11 项通过。根目录 AGENTS.md 中两条指向已移动文件的链接同步更新 |
+| 桥接检查 | `bridge-win/checks` 下 `dotnet run -c Release`（`TMPDIR` 指向短路径临时目录） | 895 项通过：既有 854 项加新增 41 项 Host 检查。移动文件前后既有数量均为 854 |
+| 主程序构建 | `dotnet build bridge-win/ExcelComBridge.csproj -c Release` | 0 警告，0 错误 |
+| 旧 MCP 路径 | `node bridge-win/smoke.mjs <dll>` | 通过，49 个工具、通知、校验、无 Excel 时的隔离响应与 ping |
+| Named Pipe 进程级冒烟 | `node scripts/host-pipe-smoke.mjs <dll>` | 通过：正常派发、过期 bindingId 被拒绝且不派发、`invalidate` 与 `bind` 撤销并重绑、Host stdin 关闭后退出并回收、孤立中继以 `closing` 报告并退出、非法管道名被拒绝 |
+| COM 边界 | `python3 scripts/com-boundary.py` 与 `--self-test` | Core 31 个文件 2885 行无 COM 引用，16 条规则，无反向依赖。自测覆盖 31 个片段、310 种注释或字符串包装（应忽略）、31 处对真实 Core 代码的变异，全部被抓住 |
+| 前端 | `npm test`、`npm run build`、`npm run test:ui` | 55 项通过（原 56，删除的 1 项是已移除 ConPTY 输入类的测试）。构建通过，产物中无 xterm。模拟 IPC 的界面测试通过 |
+| Rust 交叉检查 | 合并后的整个 excel 目录，`cargo check --locked --tests --target x86_64-pc-windows-gnu` | 通过，无警告，`rustfmt --check` 干净。`Cargo.lock` 只删除了 PTY 相关包，没有版本升级 |
+| Rust 原生测试 | 以路径引入 `chat.rs`、`turn_permission.rs`、`policy.rs`、`execution_log.rs` 的临时 crate | 51 项通过（基线 32 项，新增 19 项），2 项忽略（需要 Claude Code 与 Node）。macOS 上无法直接 `cargo test` 整个 crate，因为依赖 Windows 专有类型 |
+| Rust 管道托管逻辑 | 同一临时 crate 引入 `pipe.rs` 及真实 `Host` 源码，`sh` 脚本代替桥接 | 12 项通过：就绪行解析、参数构造、超时、过早退出（旧桥接不支持 `--host`）、stdin 关闭后正常退出、忽略 stdin 的主机在宽限后被终止 |
+
+## 行为变化与取舍
+
+- **通用范围预检适用于全部写入工具。** 此前只有 `set_dashboard_filters` 的六个样例单元格受 Rust 预检约束，现在任何写入工具的目标单元格或范围都须被 `plan_task.write_targets` 覆盖。C# 侧的校验仍是最终依据。为避免与 C# 规则死锁，新建工作表上的目标不被要求列入，复制的源范围不计为写入目标。
+- **提示词拆层。** 默认发送给模型的内容语义不变，顺序改为通用规则在前、随包看板场景在后。核心常量中不再含 `CBT_Live_Raw`、`build_live_dashboard` 与样例坐标。
+- **Core 仍有一处耦合。** 四个 Core 文件使用 `Program.Json`，扫描器明确允许这一处。把序列化选项移入 Core 需要改 `Program.cs`，留待后续。
+- **回退会话仍使用 `--mcp`。** `recovery.rs` 未改，回退产生的候选会话走旧路径，这是安全回退，不影响功能。
+- **Host 等待。** 启动主机最多等 5 秒（正常远低于 1 秒），超时回退到 `--mcp`。结束会话时主机最多多等 1.5 秒。
+
+## 待 Windows 桌面 Excel 实机验证
+
+| 编号 | 项目 | 通过条件 |
+| --- | --- | --- |
+| H-01 | 真实 Windows 命名管道：`CurrentUserOnly` 的访问控制，管理员与普通用户权限不一致时的表现 | 同一用户的中继可连接，其他用户被拒绝 |
+| H-02 | 主机 STA 上的真实 COM：`plan_task` 之后的读写、`get_active_context` 的 bindingId 与 ROT 锚点 | 与旧 `--mcp` 路径结果一致，无跨进程 COM 封送错误 |
+| H-03 | 工作簿关闭、另存、更换后主机拒绝旧 bindingId，并提示重新选择 | 旧会话写入零副作用 |
+| H-04 | Job Object 回收：结束侧栏后 Host、中继与 Claude 进程被回收，用户的 Excel 进程与工作簿不受影响 | 无遗留进程，Excel 保持打开 |
+| H-05 | 回退与快照在 Host 路径下仍正常，连续回退后新锚点属于恢复副本 | 沿用 v0.7.2 的桌面回退步骤，结果一致 |
+| H-06 | Host 启动失败或旧版桥接（无 `--host`）时回退到 `--mcp`，对话不受影响 | 日志出现 `host.fallback`，对话正常 |
+| H-07 | 通用范围预检在真实会话中的表现：批量写入、图表、切片器与新建工作表流程无误拦 | 不出现无法通过的 needs_scope 循环 |
+| H-08 | `npm run tauri build` 与便携包：不再包含 `pty-LICENSE.txt`，安装包能启动 | 构建通过，包内无 PTY 残留 |
+| H-09 | Windows 上 `cargo test`，含新增的四个 `.cmd` 替身主机测试与 Job Object 测试 | 全部通过 |
+
+---
+
 # Excel CC Sidecar v0.7.4 界面检查
 
 2026 年 12 月 31 日　·　Windows x64 免安装预发布版

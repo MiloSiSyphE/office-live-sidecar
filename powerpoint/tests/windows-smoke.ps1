@@ -537,7 +537,11 @@ try {
         $practice = Join-Path (Split-Path -Parent $PSScriptRoot) 'examples\Practice.pptx'
         $hash = (Get-FileHash -LiteralPath $practice -Algorithm SHA256).Hash
         $status = Invoke-BridgeCommand 'status'
-        Confirm-Test (-not $status.bound -and $status.tools -eq 56 -and $status.version -eq '1.4.4') 'clean session and MCP catalog'
+        $tools = @(Invoke-BridgeCommand 'tools')
+        Confirm-Test (-not $status.bound -and $status.tools -eq 59 -and $tools.Count -eq 59 -and $status.version -eq '1.4.4') 'clean session and MCP catalog'
+        foreach ($tool in @('style_profile_read', 'style_fast_apply', 'optical_align')) {
+            Confirm-Test ($tools.name -contains $tool) "MCP catalog contains $tool"
+        }
         $unbound = Join-Path $dir 'unbound.zip'
         $null = Invoke-BridgeCommand 'logs' @{path=$unbound}
         Confirm-Test (Test-Path -LiteralPath $unbound) 'logs before any presentation was bound'
@@ -588,6 +592,58 @@ try {
             $restored = Invoke-BridgeCommand 'rewind'
             Confirm-Test ($restored.overview.slides.Count -eq 2) 'restore snapshot'
         } else { Write-Host 'SKIP local master exercise because an external template is configured.' }
+        Confirm-Test (Close-QaPresentations (Get-RunningPowerPoint) $owned) 'previous regression presentations closed before starting optical tests'
+        $optical = Invoke-BridgeCommand 'new'
+        $opticalPage = $optical.selection.slideId
+        $anchor = Invoke-BridgeCommand 'shape_add' @{kind='rect';x=105;y=100;w=110;h=60;text='Anchor'}
+        $moving = Invoke-BridgeCommand 'shape_add' @{kind='rect';x=170;y=105;w=110;h=60;text='Moving'}
+        $card = Invoke-BridgeCommand 'shape_add' @{kind='rect';x=493;y=273;w=28;h=24}
+        $cardArgs = @{slideId=$opticalPage;scope='selection';selectedIds=@($card.id);bindingId=$optical.status.bindingId}
+        $fast = Invoke-BridgeCommand 'style_apply_fast' $cardArgs
+        $highlight = Invoke-BridgeCommand 'selection_read'
+        $stableFast = Invoke-BridgeCommand 'style_apply_fast' $cardArgs
+        Confirm-Test ($fast.verified -and $fast.moved -eq 1 -and $fast.changedObjects[0].id -eq $card.id -and
+            $highlight.shapes.Count -eq 1 -and $highlight.shapes[0].id -eq $card.id -and $stableFast.moved -eq 0) 'Fast Pass selects and stabilizes only the requested card'
+        $otherPage = Invoke-BridgeCommand 'slide_add' @{blank=$true}
+        $null = Invoke-BridgeCommand 'slide_goto' @{slideId=$opticalPage}
+        $previewArgs = @{slideId=$opticalPage;scope='selection';selectedIds=@($moving.id);bindingId=$optical.status.bindingId;previewOnly=$true;consentUpload=$false}
+        $slideArgs = @{slideId=$opticalPage}
+        $before = Invoke-BridgeCommand 'slide_read' $slideArgs
+        $opticalUndo = (Invoke-BridgeCommand 'status').undo
+        $copyHash = (Get-FileHash -LiteralPath $optical.status.path -Algorithm SHA256).Hash
+        $deep = Invoke-BridgeCommand 'optical_run' $previewArgs
+        $afterPreview = Invoke-BridgeCommand 'slide_read' $slideArgs
+        Confirm-Test ($deep.outcome -eq 'preview_only' -and $deep.preview.planId -and $deep.preview.scope -eq 'selection' -and
+            $deep.preview.changedObjects.Count -eq 1 -and $deep.preview.changedObjects[0].id -eq $moving.id -and
+            ($afterPreview | ConvertTo-Json -Depth 20 -Compress) -eq ($before | ConvertTo-Json -Depth 20 -Compress) -and
+            (Invoke-BridgeCommand 'status').undo -eq $opticalUndo -and
+            (Get-FileHash -LiteralPath $optical.status.path -Algorithm SHA256).Hash -eq $copyHash) 'Deep Pass previews without altering live geometry, the file, or the undo stack'
+        $discarded = Invoke-BridgeCommand 'optical_resolve_plan' @{planId=$deep.preview.planId;action='discard'}
+        Confirm-Test ($discarded.outcome -eq 'discarded' -and (Invoke-BridgeCommand 'status').undo -eq $opticalUndo) 'discard performs no writes'
+        $deep = Invoke-BridgeCommand 'optical_run' $previewArgs
+        $null = Invoke-BridgeCommand 'slide_goto' @{slideId=$otherPage.slideId}
+        $null = Invoke-BridgeCommand 'slide_goto' @{slideId=$opticalPage}
+        $refused = $false
+        try { $null = Invoke-BridgeCommand 'optical_resolve_plan' @{planId=$deep.preview.planId;action='apply'} }
+        catch { if ($_.Exception.Message -notlike '*方案已失效*') { throw }; $refused = $true }
+        Confirm-Test ($refused -and (Invoke-BridgeCommand 'status').undo -eq $opticalUndo) 'round trip to another page invalidates the pending plan'
+        $deep = Invoke-BridgeCommand 'optical_run' $previewArgs
+        $applied = Invoke-BridgeCommand 'optical_resolve_plan' @{planId=$deep.preview.planId;action='apply'}
+        $highlight = Invoke-BridgeCommand 'selection_read'
+        $afterApply = Invoke-BridgeCommand 'slide_read' $slideArgs
+        $oldAnchor = $before.shapes | Where-Object id -eq $anchor.id
+        $newAnchor = $afterApply.shapes | Where-Object id -eq $anchor.id
+        Confirm-Test ($applied.verified -and $applied.moved -eq 1 -and $highlight.shapes[0].id -eq $moving.id -and
+            (Invoke-BridgeCommand 'status').undo -eq ($opticalUndo + 1) -and
+            ($oldAnchor | ConvertTo-Json -Depth 20 -Compress) -eq ($newAnchor | ConvertTo-Json -Depth 20 -Compress)) 'apply verifies one batch and preserves the unselected anchor'
+        $replayRefused = $false
+        try { $null = Invoke-BridgeCommand 'optical_resolve_plan' @{planId=$deep.preview.planId;action='apply'} }
+        catch { if ($_.Exception.Message -notlike '*方案已失效*') { throw }; $replayRefused = $true }
+        Confirm-Test ($replayRefused -and (Invoke-BridgeCommand 'status').undo -eq ($opticalUndo + 1)) 'an applied plan cannot replay'
+        $restoredOptical = Invoke-BridgeCommand 'rewind'
+        $rewound = Invoke-BridgeCommand 'slide_read' $slideArgs
+        Confirm-Test ($restoredOptical.status.bound -and
+            ($rewound.shapes | ConvertTo-Json -Depth 20 -Compress) -eq ($before.shapes | ConvertTo-Json -Depth 20 -Compress)) 'rewind restores the native slide before applying the preview'
         Write-Host "PASS Office regression. Inspect $deckPath"
         return
     }

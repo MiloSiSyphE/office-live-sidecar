@@ -3,20 +3,6 @@ using System.Text.Json;
 
 namespace ExcelLive;
 
-internal sealed record ReferenceState(string State, string Reason, object? Selection=null)
-{
-    internal static readonly ReferenceState Valid=new("valid","");
-    internal static readonly ReferenceState Busy=new("busy","Excel 正在编辑或忙碌，退出编辑后重试。");
-    internal static ReferenceState Error(Exception error)
-    {
-        int code=error.GetBaseException().HResult;
-        if (code is unchecked((int)0x80010001) or unchecked((int)0x8001010A) or unchecked((int)0x800AC472)
-            || error.Message.Contains("编辑模式",StringComparison.Ordinal)) return Busy;
-        return new("invalid",error is ReferenceChanged ? error.Message : "对象已删除、重命名或无法访问，请重新绑定该项。");
-    }
-}
-internal sealed class ReferenceChanged(string message):InvalidOperationException(message);
-
 internal sealed partial class ExcelComClient
 {
     ReferencePlan? task;
@@ -162,11 +148,11 @@ internal sealed partial class ExcelComClient
             // selection here could leak a user's unrelated, newly selected data.
             int Index(string key) => r.Object.ValueKind==JsonValueKind.Object && r.Object.TryGetProperty(key,out var part)
                 && part.ValueKind==JsonValueKind.Number ? part.GetInt32():0;
-            var hit=new ChartHit(Index("seriesIndex"),Index("pointIndex"));
+            int series=Index("seriesIndex"), point=Index("pointIndex");
             object? detail=r.Kind switch {
                 "table" or "pivotTable"=>RangeObject(picked!),
-                "chart" or "pivotChart"=>ChartSelection(picked!.Object("Chart"),null,hit),
-                "chartSheet"=>ChartSelection(tab,null,hit),
+                "chart" or "pivotChart"=>ChartSelection(picked!.Object("Chart"),null,series,point),
+                "chartSheet"=>ChartSelection(tab,null,series,point),
                 "shape" or "slicer"=>ShapeSelection(book,picked!,r.Sheet),
                 _=>null
             };

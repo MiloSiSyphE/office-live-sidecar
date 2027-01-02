@@ -25,6 +25,10 @@ internal static class Profile
         string temp=FileName+Guid.NewGuid().ToString("N");
         File.WriteAllText(temp,Wire.Dump(next));File.Move(temp,FileName,true);cache=next;
     }
+    public static void ResetTemplate(){
+        if(TemplatePath.Length!=0||Values.B("useLayout"))
+            Store(new J{{"templatePath",""},{"design",1},{"layout",1},{"useLayout",false}});
+    }
     public static string Defaults(string op,J a){
         var p=Values;
         void Default(string key,string setting){

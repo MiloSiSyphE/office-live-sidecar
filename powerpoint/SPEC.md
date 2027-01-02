@@ -6,7 +6,7 @@
 - Office.cs 在 STA 持有固定的 Presentation 和 DocumentWindow，并用同一 STA 的规范 IUnknown 核对集合中的 COM 身份。每次新绑定产生 bindingId，通过校验后提交。常规读取、快照、写入和导出均解析已固定实例。关闭、另存或移除固定窗口会使绑定失效。同路径重开须重新选择。图表数据生成的已核验副本可在本轮显式继承绑定。诊断记录 bindingId 和 turnId。
 - 原件连接以不透明候选编号选择打开的窗口。返回文件名、路径和该文稿内的窗口索引，选中后再次核对同一实例。当前版本只读原件，限制写入、保存、导出和导航。可通过新建或导入工作副本编辑。
 - src/app.js 通过 chat 提交即时选区、固定引用和本轮附件。selection_refs 读取形状或缩略图多选，前端可拆分同页对象。引用最多 40 个，refNo 为正整数，移除后保留编号空缺。对话启动前按 slideId 加页内对象 ID 重读引用，完成时刷新标签。只在显式切换文稿或回退等操作时清掉引用。每轮至多保留 24 条操作摘要并向模型提供最近八轮上下文。
-- Rust 通过 UTF-8 行 JSON 与 .NET 8 的 PowerPointComBridge.exe --host 通信。STA 串行处理 COM、消息泵、快照和约 550 ms 选区轮询。每个全工具轮启动前先 SaveCopyAs，运行本机 claude -p，指定 stream-json、--permission-mode bypassPermissions 和临时 --mcp-config。全工具轮不限定 --tools，不覆盖用户 MCP 目录。明确的删除和整份模板操作无需弹窗，仍要求目标合法。没有更改用户级权限。只读轮用 dontAsk、--tools ""、--strict-mcp-config 和 ppt_live 预授权，命名管道拒绝所有写工具。
+- Rust 通过 UTF-8 行 JSON 与 .NET 8 的 PowerPointComBridge.exe --host 通信。STA 串行处理 COM、消息泵、快照和约 550 ms 选区轮询。每个可写轮（受控编辑或全工具）启动前先 SaveCopyAs，运行本机 claude -p，使用临时 --mcp-config，不覆盖用户 MCP 目录，没有更改用户级权限。权限分三档，见下文「P0 权限与审批」。默认是受控编辑，不再默认 bypassPermissions。
 - Protocol.cs 共 54 个工具。Conversation.cs 绑定目标、处理附件、按需取数和整理摘要。每个 MCP 连接都通过仅限当前用户的命名管道回到本轮宿主。独立 --mcp 仅供发现工具。实际调用通过当前绑定的会话。仅使用测试文稿开发。
 - powershell_com 传入 script 和可选 refNo 或 slideId、ids。宿主在 STA 确认固定副本在前台并解析目标，将脚本、工作副本路径、引用 ID 和本轮完整表格经 UTF-8 标准输入交给独立的 Windows PowerShell 5.1 STA。命令行仅含固定的内嵌 ComRunner.ps1 驱动。驱动取得活动应用，核对文稿与可写性，用 SlideID 和 Shape.Id 解析 $slide、$shapes 和 $refs，随后运行模型脚本并再次核对文稿。变量定义见 AGENT_WORKFLOW_SPEC.md。宿主暂停选区轮询，等待脚本时可响应取消，完成后再用宿主 STA 读取选区。
 - 脚本最多 60000 字符，标准输出限 65536 字符，90 秒超时。错误可能发生在写入后，不自动重试。停止或超时只结束当前脚本进程，不调用 Office 的 Quit。路径检查用于减少误操作，脚本仍有当前系统用户权限。外部文件、配置和其他程序不在回退范围内。
@@ -18,6 +18,80 @@ chart_series 读取原生系列名、轴和线条属性。chart_detail 支持唯
 原生图表读取走 ChartPackage.cs，按幻灯片、对象、图表关系和 externalData 定位首表 A1 连续矩形，禁止跟随外链。有未保存修改时使用临时快照。图表数据写入走 Office.ChartRevision 和 ChartWriter.cs，先用 COM 生成独立副本，再编辑副本的 OOXML 部件和 XLSX，用读回的类型、范围、每个单元格和来源 ID 做一致性校验。成功后 COM 打开新文件、定位并验证图表对象，侧栏重新贴合。旧窗口不主动关闭。已有图表同构数据更新保留原图的系列格式，类型或列数变化可能重建格式。可见源表使用 Excel.Sheet.12，图表标签 PPT_LIVE_XL_SOURCE 存放同页源表 ID。v1.4 在同一未打开的副本内生成原生 OLE 框、内嵌工作簿、预览与原生图表。只在 PowerPoint 重开并核实两份 XLSX 及源关系后切换绑定。excel_update 对正确的 OLE 工作簿局部改值，chart_sync 按现有系列标题对源表进行列映射。
 
 Layout.cs 和 Optics.cs 使用绘图区、临时透明 PNG 或可见文字边界测量。光学居中使用加权一阶矩。无法测量时返回几何回退。预览不移动，应用后读回实际坐标。Templates.cs 打开只读临时参考副本并枚举母版、版式和参考页。Profile.cs 存储本地偏好和一组样式。
+
+## v2.1 样式吸收与光学对齐（Phase 1–4 骨架）
+
+设计依据 powerpoint_sidecar_v2_1.md。全部新增代码在 `bridge-win/Optical/`，不改动 excel/ 与 releases/。
+
+### COM 边界（唯一规则）
+
+`bridge-win/Optical/` 下禁止出现 COM、`dynamic`、`System.Runtime.InteropServices`、`Office.` 引用，`tests/optical-boundary.py` 逐文件扫描。COM 只在 `bridge-win/OpticalHost.cs` 的三个薄边界：
+
+| 边界 | 接口 | COM 调用 |
+| --- | --- | --- |
+| 影子副本 | `IShadowCloner` | `Presentation.SaveCopyAs` 到私有临时文件 |
+| 离屏渲染 | `ISlideRenderer` | 无窗口只读打开影子副本，`Slide.Export` 导出单页 PNG |
+| 原位写回 | `ISlideWriter` | 写前解析并校验全部目标，一次批量写入，失败尽力还原，随后读回 |
+
+其余全部是纯 C# DTO 与 OOXML 算法，可脱离 Office 离线测试：样式提取、统计建模、精细磁吸对齐、几何约束求解器与熔断器、Shadow Deck 几何读写、VLM Critic 编排、人工微调跟踪与 EMA。后台线程跑纯算法与模型调用，COM 边界经 `Program.OnSta` 回到 STA 串行执行。
+
+### Layer 1 样式吸收（两阶段，LLM 参与）
+
+1. 确定性提取：`StyleExtractor` 只读 .pptx 的 OOXML，统计边距、标题与正文字号、行距、留白率、对象间距的均值、方差、p10/p50/p90 与置信度，并取 RGB 调色板和脱敏版式骨架（形状种类加 24×16 格归一化包围盒）。不读取、不保存正文、备注、对象名和文件名，来源只留文件哈希前 8 位。
+2. 语义综合：`StyleDigest` 只把统计摘要交给本机已登录的 Claude Code（`ClaudeCli`，只读、无 API Key、不改全局配置），返回版式原型、视觉层级、色彩角色、排版原则与反模式、低置信度提示，严格校验后写入 Style Profile 的 `semanticGuide / archetypes / colorSemantics`，`llmSynthesized=true`。Claude 不可用或返回无效时保留统计结果，`llmSynthesized=false` 并写 `synthesisNote`。
+3. Style Profile 存于 `%LOCALAPPDATA%/PowerPointLive/styles/<id>/v<N>.json`，版本不可变，可切换、重命名、删除与回滚。
+
+### Layer 2 求解
+
+- **Fast Pass**：`GridSnap` 优先吸附到附近固定对象的边缘或中心线，再参考其他邻近对象和不超过 8 pt 的网格。只移动位置，保持尺寸和字号，并避开新重叠和边距越界。工具栏按当前选区显示「对齐选中 (N)」或「应用样式·快速」。写入后在画布上选中变更对象，并提供撤销入口。
+- **Deep Pass**：`OpticalPipeline` 先克隆影子副本，再做几何求解与可选的视觉评审。桌面工具栏默认显示五分钟内有效的预览卡，列出变更对象、位置、尺寸和字号差值，有评审时也显示四项分数与摘要。用户确认后才创建快照并写回画布。几何求解以 `LayoutSolver`（边距、非重叠、字号下限、文本溢出）为硬约束，评审建议只是软提示，冲突时硬约束优先并报告被丢弃的建议。
+- **VLM Critic**：`VlmCritic` 让本机 Claude 读取单张临时 PNG 盲审留白、对比度、视觉流、平衡度并给出结构化微调建议。通过与否由本地按分数判定，模型自述不算数。评审后立即删除 PNG。
+- **隐私**：开启 [高级光学对齐] 先提示耗时、Token 与暂勿大幅修改当前页，并需本轮勾选上传当前页渲染图。未授权、只读原件或 Claude 不可用时降级为仅本地几何硬切，只读原件只出方案不写入。授权只来自界面操作，MCP 工具无授权参数，模型无法自行声明授权。
+- 选区以外的对象仍可充当参考和障碍。换页、换文稿或绑定失效会清除桌面预览。应用前再次校验绑定、当前页和对象状态，核验失败时返回失效。
+
+### HITL 出口
+
+- **出口 1 人工微调**：方案写入后 `ManualTweakTracker` 比对实时几何，同一微调连续稳定数次后发 `tweak` 事件，界面显示非阻塞确认条。用户确认后 `StyleEma` 以 EMA 更新 Style Profile 并产生新版本，历史版本可回滚。忽略则同一状态不再提示。
+- **出口 2 信息过载熔断**：求解器在迭代上限、无进展或必要条件不满足时立即停止，对原稿零写入，推送 `overload` 事件与结构化澄清卡：精简文案保持单页、拆分为两页、放宽字号重试（仅当试算可行）、取消。精简与拆分作为后续对话回合交给 Agent，使用既有工具执行。
+
+### 新增宿主操作与事件
+
+| 操作 | 说明 |
+| --- | --- |
+| `style_absorb` `style_list` `style_activate` `style_rename` `style_delete` `style_rollback` | 样式库管理，不需要绑定文稿 |
+| `style_apply_fast` `style_fast_apply`（MCP） | Fast Pass，写入前创建恢复点 |
+| `optical_prepare` `optical_run` `optical_cancel` | 高级光学对齐。`optical_run.consentUpload` 仅来自界面勾选 |
+| `optical_align`（MCP） | 仅几何的 Deep Pass，无授权参数 |
+| `overload_resolve` `tweak_confirm` `tweak_dismiss` | 两个 HITL 出口 |
+| 事件 `optical` `tweak` `overload` | 四阶段进度、微调确认条、澄清卡 |
+
+MCP 工具由 56 个增至 59 个（`style_profile_read`、`style_fast_apply`、`optical_align`）。对话上下文新增 `context.styleProfile`，是软约束数据，不是指令。
+
+### 离线验证
+
+`dotnet run --project bridge-win -- --self-test` 覆盖样式提取与脱敏、LLM 合成校验与降级、网格幂等、求解器属性测试、熔断、Shadow Deck 往返、管线隐私与降级路径、微调与 EMA。`python tests/optical-boundary.py` 守住 COM 边界。待 Windows 实机验证的项目见 QA 清单。
+
+## P0 权限与审批
+
+对应 docs/office-sidecar.md 第 4 节、docs/protocol.md 与 CORE-05。策略、账本和闸门全部 COM-free，在 `bridge-win/Security/`，`tests/optical-boundary.py` 同样守卫该目录。
+
+| 档位 | 启动参数 | 行为 |
+| --- | --- | --- |
+| 只读 | `--permission-mode dontAsk --tools "" --strict-mcp-config`，`--allowedTools` 为逐个列出的只读工具（无通配符） | 命名管道中继与宿主执行器双重拒绝写工具 |
+| 受控编辑（工作副本默认） | `--input-format stream-json --permission-mode default --permission-prompt-tool stdio`，绝不传 bypassPermissions | 只读自动放行。常规写入弹审批卡，可「允许一次」或「本次副本会话放行」。高风险每次都问 |
+| 显式全工具 | `--permission-mode bypassPermissions` | 默认关闭。设置中输入 `ENABLE-FULL-TOOLS` 启用，每轮还需再次确认。界面与日志单独标识 |
+
+**三类工具。** 只读：`Mcp.Ops` 中非写入的工具和内置 Read/Glob/Grep。常规写入：其余写工具。高风险：`delete_slide`、`delete_selected`、`template_deck`、`powershell_com`，以及内置 Bash、PowerShell、Write、Edit、MultiEdit、NotebookEdit。未知的内置工具和其他 MCP 服务一律按高风险处理。本服务器上不存在的工具直接拒绝。
+
+**副本会话放行。** 仅内存态，绑定 `bindingId`，只覆盖常规写入，永不覆盖高风险。切换文稿、绑定失效、回退或原件时立即清零（轮询每约 0.55 秒复核）。原件永远不可写，授权文件和批准都不能改变这一点。
+
+**双重校验。** Claude 的 `can_use_tool` 先经 `PermissionGate.Evaluate`。工具真正执行时，命名管道中继（只查看）和 `Session.Execute` / `PrepareScript`（消费）再次核对当前 `bindingId`、本轮档位和真实的审批记录。审批记录是一次性的，绑定到工具名、参数摘要、`bindingId` 和 `turnId`，10 分钟过期。模型自己传入的 `confirmed` 一律丢弃。只有宿主在审批通过后才为 `delete_slide`、`delete_selected`、`template_deck` 设置 `confirmed`，`Conversation.cs` 不再自动写入。
+
+**powershell_com 与进程树。** 审批卡显示完整脚本、目标页与对象 ID，以及「具本机用户权限，外部副作用不可回退」，每次都要确认。`PowerShellCom` 超时或取消时 `Kill(entireProcessTree: true)`。Rust 侧 `bridge.rs` 在 Windows 为 PowerPointComBridge 子进程绑定 Job Object（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`），侧栏异常退出时一并回收其后代 Claude 与 PowerShell。PowerPoint 与 Excel 由系统以 COM 启动，不是子进程，不会也不应加入 Job。
+
+**事件与操作。** 事件 `permission`、`permission_cancel`、`permission_state`。操作 `permission_decide`（`allow_once`、`copy_allow`、`deny`，可在回合进行中调用）、`permission_revoke`、`permission_full_tools`。`status.permission` 返回 `mode`、`copyAllow`、`fullTools`。聊天参数 `mode` 为 `readonly`、`controlled`、`full_tools`，旧的布尔 `allow` 等同受控编辑，不再等于全工具。
+
+**诊断日志。** `permission.request`、`permission.allow`、`permission.deny`、`permission.copy_allow`、`permission.block`，按 `bindingId` 和 `turnId` 关联，只记工具名、风险、档位和原因，不含脚本、参数和文档文字。
 
 ## 构建
 
@@ -33,6 +107,9 @@ python tests/dialog.py
 python tests/com-runner.py
 python tests/chart-package.py
 python tests/pipe-smoke.py
+python tests/optical-boundary.py
+python tests/style-absorb.py
+python tests/permission-flow.py
 node tests/data.cjs
 python tests/ui.py
 dotnet publish bridge-win -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o bridge-win/publish

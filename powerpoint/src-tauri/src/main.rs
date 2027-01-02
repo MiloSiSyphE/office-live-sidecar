@@ -33,11 +33,31 @@ mod windows_app {
     }
 
     #[tauri::command]
-    async fn picker(window: WebviewWindow, kind: String) -> Result<Option<String>, String> {
+    async fn picker(
+        window: WebviewWindow,
+        kind: String,
+        english: Option<bool>,
+    ) -> Result<Option<String>, String> {
         let owner = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
-        tauri::async_runtime::spawn_blocking(move || dialog::choose(owner, &kind))
-            .await
-            .map_err(|e| e.to_string())?
+        tauri::async_runtime::spawn_blocking(move || {
+            dialog::choose(owner, &kind, english.unwrap_or(false))
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+
+    #[tauri::command]
+    async fn picker_many(
+        window: WebviewWindow,
+        kind: String,
+        english: Option<bool>,
+    ) -> Result<Vec<String>, String> {
+        let owner = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+        tauri::async_runtime::spawn_blocking(move || {
+            dialog::choose_many(owner, &kind, english.unwrap_or(false))
+        })
+        .await
+        .map_err(|e| e.to_string())?
     }
 
     pub fn run() {
@@ -76,7 +96,7 @@ mod windows_app {
                 ));
                 Ok(())
             })
-            .invoke_handler(tauri::generate_handler![request, picker, dock])
+            .invoke_handler(tauri::generate_handler![request, picker, picker_many, dock])
             .build(tauri::generate_context!())
             .expect("PowerPoint Live 无法启动，请检查 WebView2 Runtime");
         app.run(|app, event| {

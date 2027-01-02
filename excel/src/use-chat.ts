@@ -1,9 +1,9 @@
 import { locale, tr, systemText } from './i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
-import { newTurn, parsePermission, updateTurn, type ChatEvent, type Permission, type RewindPreview, type RewindResult, type Turn } from './chat'
+import { cliConnectionIssue, newTurn, parsePermission, resultError, updateTurn, type ChatEvent, type Permission, type RewindPreview, type RewindResult, type Turn } from './chat'
 import type { ApprovalScope } from './permission-policy'
-import { type ExcelSelection } from './selection'
+import { citation, type ExcelSelection } from './selection'
 import { citationList, type Pinned, type TaskMode } from './references'
 
 // The old CLI may exit before chat_rewind resolves. Hold both streams until
@@ -67,7 +67,8 @@ export function useChat(bindingId:string,valid:boolean,onReady:(ready:boolean)=>
     sending.current = false
     interrupt.current = false
     setPhase('closed')
-    setReason(message)
+    setModel('')
+    setReason(cliConnectionIssue(message)?.detail || message)
     onReady(false)
     setPermissions([])
     setStopping(false)
@@ -80,6 +81,14 @@ export function useChat(bindingId:string,valid:boolean,onReady:(ready:boolean)=>
       return
     }
     const data = packet.data
+    const issue=data.type==='result' && (data.is_error===true || typeof data.subtype==='string' && data.subtype!=='success') && cliConnectionIssue(resultError(data))
+    if (issue) {
+      const session=id.current
+      update({...data,result:issue.detail,errors:[],is_error:true})
+      finish(issue.detail)
+      if (session!==null) void invoke('chat_stop',{id:session}).catch(()=>{})
+      return
+    }
     if (data.type === 'system' && data.subtype === 'init' && typeof data.model === 'string') setModel(data.model)
     if (data.type === 'control_cancel_request') {
       setPermissions(prev=>prev.filter(p=>p.requestId !== data.request_id))
@@ -193,7 +202,8 @@ export function useChat(bindingId:string,valid:boolean,onReady:(ready:boolean)=>
     if (active || locking || sending.current || !text.trim() || id.current === null) return false
     const session = id.current
     sending.current = true
-    setTurns(prev=>[...prev,{...newTurn(text, references.length ? citationList(references) : undefined,mode),bindingId,workbookKey}])
+    const targets=references.filter(row=>row.role==='target').map(row=>citation(row.selection)).filter(Boolean).join(tr('、',', '))
+    setTurns(prev=>[...prev,{...newTurn(text, references.length ? citationList(references) : undefined,mode),bindingId,workbookKey,targets}])
     try {
       await invoke('chat_send',{id:session,text,selection:null,locked:false,references,mode,english:locale()==='en'})
       return true

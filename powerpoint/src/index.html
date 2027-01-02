@@ -3,133 +3,191 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PowerPoint Live</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css">
-<script defer src="lib.js"></script><script defer src="app.js"></script>
+<script defer src="i18n.js"></script><script defer src="lib.js"></script><script defer src="app.js"></script>
 </head>
 <body>
 <header>
- <button id="file" data-do="files" title="工作副本与导出"><span class="brand"><i></i></span><span class="titleStack"><span>PowerPoint Live</span><span id="filename" hidden></span></span><span data-i="chevron-down"></span></button>
- <button data-do="split" id="dock" data-i="columns-2" title="窗口贴合"><span id="dockText">贴合</span></button>
- <button data-do="follow" id="follow" data-i="pause" title="暂停贴合"></button>
- <button data-do="settings" title="PPT 操作偏好" data-i="settings"></button>
+ <button id="file" data-do="files" title="工作副本与导出" data-en-title="Working copies and exports"><span class="brand"><i></i></span><span class="titleStack"><span>PowerPoint Live</span><span id="filename" hidden></span></span><span data-i="chevron-down"></span></button>
+ <button data-do="split" id="dock" data-i="columns-2" title="窗口贴合" data-en-title="Window docking"><span id="dockText"><span data-en="Dock">贴合</span></span></button>
+ <button data-do="follow" id="follow" data-i="pause" title="暂停贴合" data-en-title="Pause docking"></button>
+ <button data-do="settings" title="PPT 操作偏好" data-en-title="PowerPoint preferences" data-i="settings"></button>
+ <button type="button" id="language" class="language-toggle" lang="en" title="Switch to English" aria-label="Switch to English">EN</button>
 </header>
 <aside id="files" hidden>
- <button data-do="attach" data-i="presentation">复制当前 PowerPoint 文稿</button>
- <button data-do="open" data-i="folder-open">打开 .pptx 副本</button>
- <button data-do="connect" data-i="presentation">连接已打开的原件（只读）</button>
- <button data-do="new" data-i="file-plus-2">新建空白文稿</button>
- <hr><button data-do="save" data-i="save">保存工作副本</button>
- <button data-do="save_pptx" data-i="download">另存为 PPTX</button>
- <button data-do="save_pdf" data-i="file-text">导出 PDF</button>
- <button data-do="reconnect" data-i="refresh-cw">重新连接工作副本</button>
- <button data-do="logs" data-i="download">导出诊断日志</button>
+ <button data-do="attach" data-i="presentation"><span data-en="Copy current PowerPoint deck">复制当前 PowerPoint 文稿</span></button>
+ <button data-do="open" data-i="folder-open"><span data-en="Open a .pptx as a copy">打开 .pptx 副本</span></button>
+ <button data-do="connect" data-i="presentation"><span data-en="Connect to open original (read only)">连接已打开的原件（只读）</span></button>
+ <button data-do="new" data-i="file-plus-2"><span data-en="New blank presentation">新建空白文稿</span></button>
+ <hr><button data-do="save" data-i="save"><span data-en="Save working copy">保存工作副本</span></button>
+ <button data-do="save_pptx" data-i="download"><span data-en="Save as PPTX">另存为 PPTX</span></button>
+ <button data-do="save_pdf" data-i="file-text"><span data-en="Export PDF">导出 PDF</span></button>
+ <button data-do="reconnect" data-i="refresh-cw"><span data-en="Reconnect working copy">重新连接工作副本</span></button>
+ <button data-do="logs" data-i="download"><span data-en="Export diagnostic logs">导出诊断日志</span></button>
  <small id="path"></small>
 </aside>
-<div id="recover" hidden><span id="pending"></span><button data-do="reconnect">重新连接</button></div>
+<div id="recover" hidden><span id="pending"></span><button data-do="reconnect"><span data-en="Reconnect">重新连接</span></button></div>
 <main id="timeline">
  <section id="empty">
   <div id="welcome">
    <div class="art"><i></i><b></b><span></span></div>
-   <h1>和 Claude 一起改幻灯片</h1>
-   <p>拖入 .pptx，或从已打开的文稿开始。<br>所有改动都会留在工作副本中。</p>
-   <button data-do="attach" class="primary" data-i="presentation">复制当前 PowerPoint 文稿</button>
-   <div class="links"><button data-do="open" data-i="folder-open">打开文件</button><button data-do="new" data-i="file-plus-2">新建空白文稿</button></div>
+   <h1><span data-en="Edit slides with Claude">和 Claude 一起改幻灯片</span></h1>
+   <p><span data-en="Drop a .pptx here or start from an open presentation.">拖入 .pptx，或从已打开的文稿开始。</span><br><span data-en="Edits are saved to a working copy.">所有改动都会留在工作副本中。</span></p>
+   <button data-do="attach" class="primary" data-i="presentation"><span data-en="Copy current PowerPoint deck">复制当前 PowerPoint 文稿</span></button>
+   <div class="links"><button data-do="open" data-i="folder-open"><span data-en="Open file">打开文件</span></button><button data-do="new" data-i="file-plus-2"><span data-en="New blank presentation">新建空白文稿</span></button></div>
   </div>
   <div id="ready" hidden>
    <span class="overline" id="summary"></span>
-   <h1 id="greeting">想怎么改这一页？</h1>
-   <p id="lead"></p>
-   <blockquote id="idea"></blockquote>
-   <small>在 PowerPoint 里选中对象后直接描述。<br>按 Alt + L 跨页添加引用，点标签插入 @编号。</small>
+   <h1><span data-en="Get started in three steps">三步上手</span></h1>
+   <ol id="readySteps">
+    <li><span data-en="Select objects in PowerPoint or go to the slide you want to edit.">在 PowerPoint 选中对象，或切到要调整的页面。</span></li>
+    <li><span data-en="Use the layout tools below or describe what you want. Press ">点下方对齐或美化，也可以直接描述需求。按 </span><kbd>Alt + L</kbd><span data-en=" to reference other slides."> 添加跨页引用。</span></li>
+    <li><span data-en="Review the preview before applying it. Use Rewind last turn to undo.">美化时先看预览，再应用到画布。也可以用「回退上轮」撤销。</span></li>
+   </ol>
+   <p id="selectionHint" hidden></p>
+   <div id="scenarios" role="group" aria-label="常用场景" data-en-aria-label="Common scenarios">
+    <button id="scenarioAlign" data-do="alignSelection" disabled><strong><span data-en="Align selected objects">对齐当前选中元素</span></strong><span><span data-en="Quickly tidy object positions">快速整理位置</span></span></button>
+    <button id="scenarioLearn" data-do="absorb"><strong><span data-en="Learn from reference decks">学习优秀 PPT 风格</span></strong><span><span data-en="Extract a style from presentations">从参考文稿提炼风格</span></span></button>
+    <button id="scenarioRefine" data-do="refineSlide"><strong><span data-en="Refine the layout of this slide">整理这页版面层次</span></strong><span><span data-en="Draft a layout request">填写版面调整指令</span></span></button>
+    <button id="scenarioChart" data-do="draftChart"><strong><span data-en="Chart data from a table">用表格数据画对比图</span></strong><span><span data-en="Draft a comparison chart request">填写图表创建指令</span></span></button>
+   </div>
   </div>
  </section>
  <section id="conversation" aria-live="polite"></section>
 </main>
 <footer>
- <div class="row meta"><span id="cli"></span><button data-do="rewind" id="undo" data-i="undo-2" disabled>回退上轮</button></div>
+ <div class="row meta"><span id="cli"></span><button data-do="rewind" id="undo" data-i="undo-2" disabled><span data-en="Rewind last turn">回退上轮</span></button></div>
+ <div id="tweakBar" role="status" hidden><span id="tweakText"></span><button id="tweakYes"><span data-en="Update style">更新样式</span></button><button id="tweakNo"><span data-en="Dismiss">忽略</span></button></div>
+ <div id="opticalStrip" role="status" aria-label="智能美化进度" data-en-aria-label="Smart beautify progress" hidden>
+  <small id="opticalLabel" hidden></small>
+  <ol id="stages"><li data-stage="ShadowClone"><b><span data-en="Prepare safe copy">准备安全副本</span></b><small></small></li><li data-stage="GeometrySolve"><b><span data-en="Optimize layout">优化版面位置</span></b><small></small></li><li data-stage="VisualReview"><b><span data-en="Visual review">检查视觉观感</span></b><small></small></li><li data-stage="Apply"><b><span data-en="Apply to slide">写入画布</span></b><small></small></li></ol>
+  <div class="row"><small id="opticalDetail"></small><button id="opticalStop"><span data-en="Cancel">取消</span></button></div>
+ </div>
+ <section id="opticalPreview" class="card" aria-labelledby="previewTitle" hidden>
+  <strong id="previewTitle"></strong>
+  <ul id="previewChanges"></ul>
+  <p id="previewScores" hidden></p><p id="previewSummary" hidden></p>
+  <div class="row"><button id="previewApply" class="primary"><span data-en="Apply to slide">应用到画布</span></button><button id="previewDiscard"><span data-en="Discard">放弃</span></button></div>
+ </section>
+ <div id="fastFeedback" class="row" hidden><span id="fastFeedbackText" role="status"></span><button id="fastUndo"><span data-en="Undo">撤销</span></button></div>
  <div class="compose">
-  <div class="row" id="target" hidden><button data-do="pin" id="selection" title="引用当前选区 · Alt + L"><span data-i="crosshair"></span><span id="selected"></span></button><kbd>Alt L</kbd></div>
+  <div class="row" id="target" hidden><button data-do="pin" id="selection" title="引用当前选区 · Alt + L" data-en-title="Reference selection · Alt + L"><span data-i="crosshair"></span><span id="selected"></span></button><kbd>Alt L</kbd></div>
+  <div id="quick" role="toolbar" aria-label="快捷样式工具栏" data-en-aria-label="Quick style tools">
+   <button data-do="absorb" id="absorb"><span data-en="Learn style">学习风格</span></button>
+   <button data-do="applyFast" id="applyFast"><span data-en="Quick align">一键对齐</span></button>
+   <button data-do="optical" id="opticalBtn"><span data-en="Smart beautify">智能美化</span></button>
+   <button data-do="profileMenu" id="profileChip" aria-controls="profileMenu" aria-expanded="false"><span id="profileName"><span data-en="Default style">默认风格</span></span><span data-i="chevron-down"></span></button>
+   <aside id="profileMenu" aria-label="样式库" data-en-aria-label="Style library" hidden></aside>
+  </div>
   <div id="sourceState" class="row" hidden><span id="sourceStateLabel" role="status"></span>
-   <button data-do="finishExcel" id="finishExcel" hidden>完成 Excel 编辑</button>
-   <button data-do="syncExcel" id="syncExcel" hidden>刷新图表</button></div>
+   <button data-do="finishExcel" id="finishExcel" hidden><span data-en="Finish Excel editing">完成 Excel 编辑</span></button>
+   <button data-do="syncExcel" id="syncExcel" hidden><span data-en="Refresh chart">刷新图表</span></button></div>
   <div id="refs"></div>
-  <textarea id="ask" rows="3" maxlength="50000" spellcheck="false" placeholder="输入要求，或直接粘贴 Excel 数据…" aria-label="向 Claude Code 发送指令"></textarea>
+  <textarea id="ask" rows="3" maxlength="50000" spellcheck="false" placeholder="输入要求，或直接粘贴 Excel 数据…" data-en-placeholder="Describe what you want or paste Excel data…" aria-label="向 Claude Code 发送指令" data-en-aria-label="Send a request to Claude Code"></textarea>
+  <div class="row" id="permission">
+   <fieldset id="allow" role="radiogroup" aria-label="权限模式" data-en-aria-label="Permission mode">
+    <label title="Claude 只能读取和检查，不会修改文稿。" data-en-title="Claude can read and inspect the presentation."><input type="radio" name="mode" id="modeReadonly" value="readonly"><span data-en="Read only">只读</span></label>
+    <label title="每次写入 PowerPoint 或运行脚本前，在对话里请你确认。" data-en-title="Ask before each PowerPoint edit or script run."><input type="radio" name="mode" id="modeControlled" value="controlled" checked><span data-en="Controlled">受控编辑</span></label>
+    <label title="需先在设置中启用。绕过逐项确认，仅限工作副本。" data-en-title="Enable in settings first. Skips per-action approval on working copies."><input type="radio" name="mode" id="modeFull" value="full_tools" disabled><span data-en="Full tools">全工具</span></label>
+   </fieldset>
+   <span id="modeLabel" role="status"></span>
+   <button type="button" id="copyChip" hidden aria-label="撤销本次副本放行" data-en-aria-label="Revoke approval for this copy" title="撤销后，之后每次写入重新请你确认" data-en-title="Ask again before each edit after revoking approval"><span data-en="Copy approved ×">副本放行中 ×</span></button>
+  </div>
   <div class="row" id="actions">
-   <button data-do="attachMenu" data-i="plus" title="添加引用、数据、图片或模板"></button>
-   <label id="dataChoice" title="本轮制图的数据源"><span data-i="file-spreadsheet"></span><select id="source" aria-label="制图数据源"><option value="">Excel 数据源</option><option value="excel_pair">嵌入 Excel 表对象 + 图表</option><option value="chart_create">图表内嵌 Excel 工作簿</option><option value="excel_chart">用选中的 Excel 表制图</option></select><span data-i="chevron-down"></span></label>
-   <label id="permission" title="勾选后 Claude 可使用所有工具和本机命令。取消勾选切换为 PPT 只读。"><input type="checkbox" id="allow" checked><span id="modeLabel">全工具</span></label>
-   <button id="send" data-do="send" class="primary" title="发送 · Enter" data-i="arrow-up"></button>
+   <button data-do="attachMenu" data-i="plus" title="添加引用、数据、图片或模板" data-en-title="Add references, data, images or a template"></button>
+   <label id="dataChoice" title="本轮制图的数据源" data-en-title="Chart data source for this turn"><span data-i="file-spreadsheet"></span><select id="source" aria-label="制图数据源" data-en-aria-label="Chart data source"><option value="" data-en="Excel data source">Excel 数据源</option><option value="excel_pair" data-en="Editable source table + chart">附带可编辑源表 + 图表</option><option value="chart_create" data-en="Native chart only">仅生成原生图表</option><option value="excel_chart" data-en="Chart from selected table">用当前选中表格画图</option></select><span data-i="chevron-down"></span></label>
+   <button id="send" data-do="send" class="primary" title="发送 · Enter" data-en-title="Send · Enter" data-i="arrow-up"></button>
   </div>
   <aside id="attachMenu" hidden>
-   <button data-do="pin" data-i="pin">引用选区或多页 <kbd>Alt L</kbd></button>
-   <button data-do="splitRefs" data-i="crosshair">将多选对象分别引用</button>
-   <button data-do="clearRefs" data-i="x" id="clearRefs" hidden>清空所有引用</button>
-   <button data-do="localExcel" data-i="file-spreadsheet">选取本地 Excel 区域</button>
-   <button data-do="editSource" data-i="file-spreadsheet">编辑选中的嵌入式源表</button>
-   <button data-do="sheet" data-i="clipboard-paste">粘贴或检查 Excel 数据</button>
-   <button data-do="image" data-i="image">附加待插入图片</button>
-   <button data-do="template" data-i="palette">选用参考模板或文稿</button>
+   <button data-do="pin" data-i="pin"><span data-en="Reference selection or slides ">引用选区或多页 </span><kbd>Alt L</kbd></button>
+   <button data-do="splitRefs" data-i="crosshair"><span data-en="Reference selected objects individually">将多选对象分别引用</span></button>
+   <button data-do="clearRefs" data-i="x" id="clearRefs" hidden><span data-en="Clear all references">清空所有引用</span></button>
+   <button data-do="localExcel" data-i="file-spreadsheet"><span data-en="Select a local Excel range">选取本地 Excel 区域</span></button>
+   <button data-do="editSource" data-i="file-spreadsheet"><span data-en="Edit selected embedded source table">编辑选中的嵌入式源表</span></button>
+   <button data-do="sheet" data-i="clipboard-paste"><span data-en="Paste or inspect Excel data">粘贴或检查 Excel 数据</span></button>
+   <button data-do="image" data-i="image"><span data-en="Attach an image">附加待插入图片</span></button>
+   <button data-do="template" data-i="palette"><span data-en="Choose a template or reference deck">选用参考模板或文稿</span></button>
   </aside>
  </div>
  <div class="footer-note">
-  <small id="hint">Enter 发送　Shift + Enter 换行</small>
-  <small id="contact">Contact：Milo Zhuang</small>
+  <small id="hint"><span data-en="Enter to send · Shift + Enter for a new line">Enter 发送　Shift + Enter 换行</span></small>
+  <small id="contact" data-en="Contact: Milo Zhuang">Contact：Milo Zhuang</small>
  </div>
 </footer>
 <dialog id="settings">
- <div class="row"><h2>PPT 操作偏好</h2><button data-do="close" data-i="x" title="关闭"></button></div>
+ <div class="row"><h2><span data-en="PowerPoint preferences">PPT 操作偏好</span></h2><button data-do="close" data-i="x" title="关闭" data-en-title="Close"></button></div>
  <div class="scroll">
- <h3>对话与选区</h3>
- <label><input type="checkbox" id="auto"> 自动跟随 PowerPoint 选区</label>
- <label><input type="checkbox" id="split"> 打开副本后自动贴合</label>
- <label><input type="checkbox" id="edit"> 默认放行 Claude Code 全部工具</label>
- <small>包括 PowerShell、文件操作和已配置的 MCP。仅在可信环境使用。回退只恢复 PPT 副本。取消勾选后默认只读。</small>
- <label>告诉 Claude 你的工作习惯<textarea id="prefs" rows="4" placeholder="例如，沿用本页标题字体，图表保留可编辑数据。"></textarea></label>
- <h3>参考模板与样式</h3>
+ <h3><span data-en="Chat and selection">对话与选区</span></h3>
+ <label><input type="checkbox" id="auto"><span data-en=" Follow the PowerPoint selection"> 自动跟随 PowerPoint 选区</span></label>
+ <label><input type="checkbox" id="split"><span data-en=" Dock when opening a working copy"> 打开副本后自动贴合</span></label>
+ <h3><span data-en="Permissions">权限</span></h3>
+ <label><input type="checkbox" id="fullSwitch"><span data-en=" Enable full tools"> 启用显式全工具模式</span></label>
+ <small><span data-en="Off by default. Enter the confirmation phrase before selecting Full tools in the composer. This skips per-action approval for working copies, including PowerShell and file tools.">默认关闭。启用前需输入确认词，之后才能在输入框旁选择「全工具」。该模式绕过逐项确认，包括 PowerShell 和文件工具，仅限工作副本。</span></small>
+ <label><span data-en="Tell Claude how you like to work">告诉 Claude 你的工作习惯</span><textarea id="prefs" rows="4" placeholder="例如，沿用本页标题字体，图表保留可编辑数据。" data-en-placeholder="For example, reuse this slide’s title font and keep chart data editable."></textarea></label>
+ <h3><span data-en="Reference templates and styles">参考模板与样式</span></h3>
  <p id="templateName"></p>
- <div class="row"><button data-do="template" data-i="folder-open">选择参考文件</button><button data-do="current">改用当前文稿</button></div>
- <label><input type="checkbox" id="useLayout"> 新增页沿用记住的版式</label>
+ <div class="row"><button data-do="template" data-i="folder-open"><span data-en="Choose reference file">选择参考文件</span></button><button data-do="current"><span data-en="Use current presentation">改用当前文稿</span></button></div>
+ <label><input type="checkbox" id="useLayout"><span data-en=" Reuse the saved layout for new slides"> 新增页沿用记住的版式</span></label>
  <small id="storedStyle"></small>
- <div class="cols"><label>默认字体<input id="font" placeholder="跟随主题"></label><label>字号 · pt<input id="size" type="number" min="1" max="400"></label></div>
- <h3>图表</h3>
- <label>默认数据源<select id="defaultSource"><option value="">按对话要求</option><option value="chart_create">图内工作簿</option><option value="excel_pair">可见 Excel 表对象 + 图表</option></select></label>
- <label>默认图表类型<select id="kind"></select></label>
- <div class="cols"><label><input type="checkbox" id="legend"> 图例</label><label><input type="checkbox" id="labels"> 数据标签</label></div>
- <h3>对齐与移动</h3>
+ <div class="cols"><label><span data-en="Default font">默认字体</span><input id="font" placeholder="跟随主题" data-en-placeholder="Use theme font"></label><label><span data-en="Font size · pt">字号 · pt</span><input id="size" type="number" min="1" max="400"></label></div>
+ <h3><span data-en="Charts">图表</span></h3>
+ <label><span data-en="Default data source">默认数据源</span><select id="defaultSource"><option value="" data-en="Follow the request">按对话要求</option><option value="chart_create" data-en="Native chart only">仅生成原生图表</option><option value="excel_pair" data-en="Editable source table + chart">附带可编辑源表 + 图表</option></select></label>
+ <label><span data-en="Default chart type">默认图表类型</span><select id="kind"></select></label>
+ <div class="cols"><label><input type="checkbox" id="legend"><span data-en=" Legend"> 图例</span></label><label><input type="checkbox" id="labels"><span data-en=" Data labels"> 数据标签</span></label></div>
+ <h3><span data-en="Alignment and movement">对齐与移动</span></h3>
  <div class="cols">
- <label>对齐依据<select id="optical"><option value="true">光学</option><option value="false">几何</option></select></label>
- <label>参考范围<select id="reference"><option value="selection">整体选区</option><option value="first">第一个对象</option><option value="slide">幻灯片</option></select></label>
- <label>透明阈值<input id="threshold" type="number" min="0" max="1" step=".01" required></label>
- <label>微调步长 · pt<input id="step" type="number" min=".1" step=".1" required></label></div>
- <h3>连接与诊断</h3><small id="info"></small>
- <button data-do="logs" data-i="download">导出日志</button>
- <details><summary id="count">MCP 工具</summary><small id="tools"></small></details>
+ <label><span data-en="Alignment method">对齐依据</span><select id="optical"><option value="true" data-en="Optical">光学</option><option value="false" data-en="Geometric">几何</option></select></label>
+ <label><span data-en="Align relative to">参考范围</span><select id="reference"><option value="selection" data-en="Whole selection">整体选区</option><option value="first" data-en="First object">第一个对象</option><option value="slide" data-en="Slide">幻灯片</option></select></label>
+ <label><span data-en="Transparency threshold">透明阈值</span><input id="threshold" type="number" min="0" max="1" step=".01" required></label>
+ <label><span data-en="Nudge distance · pt">微调步长 · pt</span><input id="step" type="number" min=".1" step=".1" required></label></div>
+ <h3><span data-en="Connection and diagnostics">连接与诊断</span></h3><small id="info"></small>
+ <button data-do="logs" data-i="download"><span data-en="Export logs">导出日志</span></button>
+ <details><summary id="count"><span data-en="MCP tools">MCP 工具</span></summary><small id="tools"></small></details>
  </div>
- <button data-do="store" class="primary">保存偏好</button>
+ <button data-do="store" class="primary"><span data-en="Save preferences">保存偏好</span></button>
 </dialog>
 <dialog id="localSheet">
- <div class="row"><h2>引用本地 Excel</h2><button data-do="close" data-i="x" title="关闭"></button></div>
+ <div class="row"><h2><span data-en="Reference local Excel data">引用本地 Excel</span></h2><button data-do="close" data-i="x" title="关闭" data-en-title="Close"></button></div>
  <p id="inputWorkbook"></p>
  <div class="scroll">
- <label>工作表<select id="localTab"></select></label>
- <label>表或命名区域<select id="localNamed"></select></label>
- <label>矩形范围<input id="localRange" placeholder="A1:C6"></label>
- <label>列顺序（可选，从 1 开始）<input id="localCols" placeholder="1,2,3"></label>
+ <label><span data-en="Worksheet">工作表</span><select id="localTab"></select></label>
+ <label><span data-en="Table or named range">表或命名区域</span><select id="localNamed"></select></label>
+ <label><span data-en="Cell range">矩形范围</span><input id="localRange" placeholder="A1:C6"></label>
+ <label><span data-en="Column order (optional, starting at 1)">列顺序（可选，从 1 开始）</span><input id="localCols" placeholder="1,2,3"></label>
  <p id="localMeta" role="status"></p><div id="localPreview"></div>
  </div>
- <div class="row"><button data-do="previewExcel">预览取值</button><button data-do="keepExcel" class="primary">加入引用</button></div>
+ <div class="row"><button data-do="previewExcel"><span data-en="Preview values">预览取值</span></button><button data-do="keepExcel" class="primary"><span data-en="Add reference">加入引用</span></button></div>
 </dialog>
 <dialog id="sheet">
- <h2>本轮 Excel 数据</h2>
- <p>粘贴含表头的单元格区域或 CSV，再告诉 Claude 怎么用。数据按值处理。</p>
+ <h2><span data-en="Excel data for this turn">本轮 Excel 数据</span></h2>
+ <p><span data-en="Paste cells with headers or CSV, then tell Claude how to use the data. Cells are read as values.">粘贴含表头的单元格区域或 CSV，再告诉 Claude 怎么用。数据按值处理。</span></p>
  <textarea id="grid" rows="9" spellcheck="false"></textarea>
  <small id="range"></small>
- <div class="row"><button data-do="close">取消</button><button data-do="keepSheet" class="primary">附到对话</button></div>
+ <div class="row"><button data-do="close"><span data-en="Cancel">取消</span></button><button data-do="keepSheet" class="primary"><span data-en="Attach to chat">附到对话</span></button></div>
 </dialog>
 <dialog id="openDocuments">
- <h2>连接已打开的 PowerPoint 窗口</h2>
- <p>连接原件后可对话检查。编辑时请创建工作副本。</p>
- <form method="dialog"><div id="documentList"></div><button value="cancel">取消</button></form>
+ <h2><span data-en="Connect to an open PowerPoint window">连接已打开的 PowerPoint 窗口</span></h2>
+ <p><span data-en="Inspect the original in chat. Create a working copy to edit it.">连接原件后可对话检查。编辑时请创建工作副本。</span></p>
+ <form method="dialog"><div id="documentList"></div><button value="cancel"><span data-en="Cancel">取消</span></button></form>
 </dialog>
-<dialog id="confirm"><h2 id="confirmTitle"></h2><p id="question"></p><form method="dialog" class="row"><button value="cancel" autofocus>取消</button><button class="primary" value="yes">继续</button></form></dialog>
+<dialog id="opticalDlg" aria-labelledby="opticalTitle">
+ <h2 id="opticalTitle"><span data-en="Smart beautify">智能美化</span></h2>
+ <p><span data-en="Advanced layout takes longer and can use more tokens.">高级模式计算量较大、Token 消耗较高、耗时较长。</span><span id="opticalEstimate"></span></p>
+ <p><span data-en="Layout runs in a sandbox in the background. Avoid adding or removing objects on this slide during the run.">正在后台沙盒中计算最优布局，请暂勿对当前页进行大幅度增删，以免触发状态冲突。</span></p>
+ <ul id="opticalNotice"></ul>
+ <label id="uploadRow"><input type="checkbox" id="consentUpload"><span><span data-en="Allow local Claude Code to send an image of this slide for visual review. This permission applies once.">允许把当前页的渲染图上传给本机 Claude Code 做检查视觉观感。仅限本次，不会记住。</span></span></label>
+ <p id="opticalMode" role="status"></p>
+ <form method="dialog" class="row"><button value="cancel" autofocus><span data-en="Cancel">取消</span></button><button class="primary" value="yes"><span data-en="Start">开始</span></button></form>
+</dialog>
+<dialog id="fullDlg" aria-labelledby="fullTitle">
+ <h2 id="fullTitle"><span data-en="Enable full tools">启用显式全工具</span></h2>
+ <ul id="fullWarn">
+  <li><b><span data-en="Skips per-action approval.">绕过逐项确认。</span></b><span data-en=" Claude can use PowerShell and file tools without an approval card.">包括 PowerShell 和文件工具在内，Claude 的调用不再弹出确认卡。</span></li>
+  <li><b><span data-en="External changes cannot be undone here.">外部副作用无法回退。</span></b><span data-en=" Rewind last turn restores the presentation copy only. It cannot undo local commands, file changes or external service actions.">本机命令、文件改动和外部服务的影响不在「回退上轮」范围内，回退只恢复 PPT 副本。</span></li>
+  <li><span data-en="For working copies only. Originals are read only.">仅用于工作副本。原件始终只读。</span></li>
+ </ul>
+ <label><span data-en="Enter ">请输入 </span><code>ENABLE-FULL-TOOLS</code><span data-en=" to confirm"> 以确认</span><input id="fullConfirm" autocomplete="off" spellcheck="false" aria-describedby="fullWarn"></label>
+ <form method="dialog" class="row"><button value="cancel" autofocus><span data-en="Cancel">取消</span></button><button id="fullGo" class="primary danger" value="yes" disabled><span data-en="Enable full tools">启用全工具</span></button></form>
+</dialog>
+<dialog id="confirm"><h2 id="confirmTitle"></h2><p id="question"></p><form method="dialog" class="row"><button value="cancel" autofocus><span data-en="Cancel">取消</span></button><button class="primary" value="yes"><span data-en="Continue">继续</span></button></form></dialog>
 <div id="notice" hidden role="status"></div>
 </body></html>

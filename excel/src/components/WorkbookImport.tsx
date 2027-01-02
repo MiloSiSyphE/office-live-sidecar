@@ -5,7 +5,7 @@ import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import type { Candidate } from '../selection'
 import { bindingRetry, type BindingRetry } from '../binding'
-import { Link2, ArrowUpRight, ClipboardCheck, FileSpreadsheet, FileUp, LoaderCircle, Plus, RefreshCw, ScanLine, X } from 'lucide-react'
+import { Link2, ArrowUpRight, ClipboardCheck, FileSpreadsheet, FileUp, LoaderCircle, Plus, RefreshCw, X } from 'lucide-react'
 import { findingPreview, visibilityContext, visibilityReport, type Finding } from '../visibility'
 import { DiagnosticDetails, type DiagnosticData } from './VisibilityReport'
 import './import.css'
@@ -165,7 +165,7 @@ export function useWorkbookImport(notify:(text:string)=>void,blockedReason:strin
     pending,retryBinding,dismissBinding,restoreReport,hasBinding:!!bindingId }
 }
 
-export function Welcome({pick,loading,blockedReason,connect}:{pick:()=>void;loading:boolean;blockedReason:string;connect:()=>void}) {
+export function Welcome({pick,loading,blockedReason,connect,showGuide}:{pick:()=>void;loading:boolean;blockedReason:string;connect:()=>void;showGuide:boolean}) {
   return <section className="welcome">
     <button className="dropzone" disabled={loading || !!blockedReason} title={blockedReason || undefined} onClick={pick} aria-label={tr('选择 Excel 文件','Choose an Excel file')}>
       <span className="sheet-mark"><FileSpreadsheet size={32} strokeWidth={1.6}/><Plus size={17}/></span>
@@ -176,19 +176,24 @@ export function Welcome({pick,loading,blockedReason,connect}:{pick:()=>void;load
     <p>{tr('导入后会在 Excel 中打开工作副本，保留原文件。','Import opens a working copy in Excel and keeps the original unchanged.')}</p>
     <button className="open-book" disabled={loading || !!blockedReason} onClick={connect}><Link2 size={15}/>{tr('连接已打开的工作簿','Connect to an open workbook')}</button>
     <p>{tr('直接连接将编辑原件。切换 Excel 窗口不会改变固定目标。','Connecting edits the original. Switching Excel windows keeps the same workbook pinned.')}</p>
+    {showGuide && <WelcomeHelp/>}
   </section>
 }
 
+export function GettingStartedSteps({bound=false,original=false}:{bound?:boolean;original?:boolean}) {
+  return <ol className="welcome-steps" aria-label={tr('三步上手','Get started in three steps')}>
+    <li>{tr('在 Excel 中选中区域或对象，点底部的「添加引用」或按 ','Select a range or object in Excel. Click Add reference at the bottom or press ')}<kbd>Alt+L</kbd>{tr('。','.')}</li>
+    <li>{bound ? tr('选择下方的场景，或直接描述要做的事。','Choose a scenario below or describe what you want to do.') :
+      tr('连接工作簿后，选择一个场景或直接描述要做的事。','After connecting a workbook, choose a scenario or describe what you want to do.')}</li>
+    <li>{original ? tr('想保留原件时，请导入工作副本。用「回退上轮」查看可以恢复的操作。','Import a working copy to keep the original. Use Rewind to see which changes you can undo.') :
+      tr('导入的工作副本会接收修改。需要撤销时，点「回退上轮」。','Edits go into the imported working copy. Choose Rewind to undo the last turn.')}</li>
+  </ol>
+}
+
 export function WelcomeHelp() {
-  return <section className="greeting">
-    <div className="hero"><ScanLine size={19}/></div>
+  return <section className="welcome-guide">
     <h3>{tr('选中数据，再提问','Select your data, then ask')}</h3>
-    <p>{tr('从左侧导入工作簿后，在 Excel 中选中单元格或图表。','Import a workbook on the left, then select cells or a chart in Excel.')}</p>
-    <ol className="welcome-steps">
-      <li>{tr('在这里核对选区地址和预览。','Check the address and preview here.')}</li>
-      <li>{tr('按 ','Press ')}<kbd>Alt+L</kbd>{tr(' 或点击选区地址，固定引用。',' or click the address to add a reference.')}</li>
-      <li>{tr('输入问题，按 ','Ask a question and press ')}<kbd>Enter</kbd>{tr(' 发送。',' to send.')}</li>
-    </ol>
+    <GettingStartedSteps/>
   </section>
 }
 

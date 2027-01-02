@@ -28,11 +28,12 @@
   box-shadow:inset 0 0 0 1px #c4d4fa;margin-bottom:11px;
 }
 .greeting h3 {font-size:19px;line-height:1.45;font-weight:650;letter-spacing:-.5px;color:#172235}
-.greeting p {font-size:12px;color:#606e83;margin:5px 0 16px}
+.greeting.with-report {min-height:0;padding-bottom:12px}
+.greeting .welcome-steps {margin:7px 0 12px}
 .suggestions {display:grid;gap:7px}
 .suggestions button {
   background:#f7f9fc; border:1px solid #dce3ee; color:#172235;border-radius:9px;
-  padding:10px 11px; text-align:left; gap:9px;
+  padding:7px 9px;text-align:left;gap:8px;
 }
 .suggestions button:hover {background:#eef3ff;border-color:#c4d4fa}
 .suggestions button>svg:first-child {color:#365acb}
@@ -41,17 +42,19 @@
 .suggestions span {font-weight:600;flex:none}
 .suggestions small {font-size:11px;color:#606e83;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .suggestions button>svg:last-child,.tasks svg {margin-left:auto;color:#b4bfce;flex:none}
-.composer {flex:none;margin:8px 12px 0;padding:10px; border-radius:15px;border:1px solid #c9d2e1;
+.composer {flex:none;margin:6px 12px 0;padding:8px; border-radius:15px;border:1px solid #c9d2e1;
   box-shadow:0 3px 9px #17223510, 0 1px 2px #1722350a;background:white}
 .composer:focus-within {border-color:#859ee6;box-shadow:0 0 0 3px #365acb0c,0 4px 12px #1722350a}
+.composer .selection {min-width:0;margin-bottom:3px}
+.composer .capsule {height:32px;padding-inline:8px}
 .composer textarea {
-  display:block;resize:none;width:100%;padding:0 3px;min-height:42px;max-height:min(160px,21vh);font:inherit;
+  display:block;resize:none;width:100%;padding:0 3px;min-height:36px;max-height:min(160px,21vh);font:inherit;
   font-size:14px;line-height:1.55;outline:none;user-select:text;scrollbar-width:thin;
 }
 .composer textarea::placeholder {color:#79869a}
-.compose-actions {margin-top:8px;gap:5px}
-.compose-actions button {flex:none;color:#3c4c66;padding:5px 8px;gap:5px;font-size:12px;font-weight:550;border-radius:7px;
-  border:1px solid #dce3ee;min-height:29px;white-space:nowrap;background:#f7f9fc}
+.compose-actions {margin-top:5px;gap:3px}
+.compose-actions button {flex:none;color:#3c4c66;padding:4px 6px;gap:5px;font-size:12px;font-weight:550;border-radius:7px;
+  border:1px solid transparent;min-height:28px;white-space:nowrap;background:#f7f9fc}
 .compose-actions button:hover,.tasks button:hover,.answer-actions button:hover {color:#27479f;background:#eef3ff}
 .compose-actions .send {width:31px;height:31px;margin-left:auto;border:0;border-radius:50%;padding:0;color:white;background:#365acb;justify-content:center}
 .compose-actions .send:disabled {opacity:1;color:#606e83;background:#e9edf4}
@@ -135,7 +138,6 @@ footer.chat-foot {background:white;color:#606e83;font-size:11px;border:0;justify
 @media(max-width:350px){
   .messages {padding-inline:11px}
   .greeting h3 {font-size:17px}
-  .greeting p {font-size:11px}
   .suggestions small {display:none}
   .compose-actions button {padding-inline:6px;gap:4px;font-size:11px}
   .composer {padding:8px;margin-inline:8px}
@@ -146,7 +148,7 @@ footer.chat-foot {background:white;color:#606e83;font-size:11px;border:0;justify
 }
 @media(max-height:620px){
   .greeting {padding-block:6px}
-  .greeting .hero,.greeting p {display:none}
+  .greeting .hero {display:none}
   .greeting h3 {font-size:16px;margin-bottom:7px}
   .suggestions {gap:5px}
   .suggestions button {padding-block:5px}
@@ -172,7 +174,9 @@ footer.chat-foot {background:white;color:#606e83;font-size:11px;border:0;justify
 .chat-dialog .task-target+.tasks {margin-top:7px}
 .compose-actions .excel-actions {background:#eef3ff;color:#27479f;border-color:#c4d4fa}
 .compose-actions {flex-wrap:wrap}
-@media(max-width:455px){.compose-actions .excel-actions span {display:none}}
+@media(max-width:330px){.compose-actions .excel-actions span {display:none}}
+.chat-dialog .vba-action {gap:8px;margin-top:10px;padding:5px 7px;color:#52617a;font-size:12px;border-radius:6px}
+.chat-dialog .vba-action:enabled:hover {background:#eef3ff;color:#27479f}
 @media(max-width:420px){.compose-actions button:not(.send) {padding-inline:6px;gap:4px}}
 @media(max-width:400px){.compose-actions button:not(.excel-actions,.send) svg {display:none}}
 @media(max-width:340px){.compose-actions button:not(.send) {padding-inline:4px}}

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { citation, columnLabel, objectKinds, previewOrigin, reference, type ExcelObject } from './selection'
-import { TerminalInput } from './terminal-input'
 import { applySample, defaultPreferences, numberPattern } from './preferences'
 import { formatTasks, objectTasks } from './object-tasks'
 
@@ -117,15 +116,5 @@ describe('Format task scope', () => {
       expect(tasks.map(([label])=>label)).toEqual(['检查图表格式','统一图表样式'])
       expect(tasks[1]?.[2]).toContain('不重建图表')
     }
-  })
-})
-
-describe('ConPTY input', () => {
-  it('inserts explicit references only, without pressing Enter', () => {
-    const ref = reference(selection)!
-    const t = new TerminalInput()
-    expect(t.attach(ref, false)).toBe(ref + ' ')
-    expect(t.attach(ref, true)).toBe('\x1b[200~' + ref + ' \x1b[201~')
-    expect(t).not.toHaveProperty('accept')
   })
 })

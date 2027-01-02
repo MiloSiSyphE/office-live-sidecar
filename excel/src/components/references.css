@@ -16,12 +16,12 @@ html:lang(en) .ref-toolbar {gap:6px}
   html:lang(en) .task-choice>div {width:100%}
   html:lang(en) .task-choice button {flex:1}
 }
-.ref-area {font-size:12px;margin-bottom:6px;color:#4a5b75}
-.ref-toolbar {gap:9px;font-size:11px;padding:1px 3px 4px}
+.ref-area {font-size:12px;margin-bottom:4px;color:#4a5b75}
+.ref-toolbar {gap:8px;font-size:11px;padding:0 3px 3px}
 .ref-toolbar>span {margin-right:auto;color:#69768b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ref-toolbar button,.pin-warning button {flex:none;white-space:nowrap}
 .ref-toolbar button:first-child,.ref-toolbar button[aria-pressed=true] {color:#2851bc;font-weight:550}
-.reference-list {display:grid;grid-template-columns:minmax(0,1fr);gap:3px;overflow:auto;max-height:clamp(60px,17vh,139px);scrollbar-width:thin;overscroll-behavior:contain}
+.reference-list {display:grid;grid-template-columns:minmax(0,1fr);gap:3px;overflow:auto;max-height:clamp(52px,15vh,125px);scrollbar-width:thin;overscroll-behavior:contain}
 .reference-list .draft-reference {margin:0;width:100%;gap:2px;min-width:0;padding:3px 4px;background:#f2f6ff;border:1px solid #dce6fc;color:#2d4b95}
 .reference-list .draft-reference[data-validity=invalid],
 .reference-list .draft-reference[data-validity=busy] {background:#fff4e8;border-color:#eddabd;color:#985321}

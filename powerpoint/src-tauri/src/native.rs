@@ -65,6 +65,9 @@ fn monitor(
     let mut retries = 0;
     let mut last = "";
     let mut target: HWND = null_mut();
+    let mut last_foreground: HWND = null_mut();
+    let mut pinned: HWND = null_mut();
+    let mut raise_on_split = false;
     // With a null HWND this thread owns the shortcut and pumps WM_HOTKEY.
     let registered = unsafe {
         RegisterHotKey(
@@ -96,8 +99,19 @@ fn monitor(
                         wanted = title;
                         enabled = true;
                         target = null_mut();
-                        retries = if mode == "split" { 12 } else { 0 };
-                        arrange(own, &mut target, &wanted, mode == "split")
+                        let split = mode == "split";
+                        retries = if split { 12 } else { 0 };
+                        raise_on_split = split;
+                        pinned = null_mut();
+                        last_foreground = null_mut();
+                        arrange(
+                            own,
+                            &mut target,
+                            &mut pinned,
+                            &wanted,
+                            split,
+                            &mut raise_on_split,
+                        )
                     }
                     _ => Err("无法识别的贴合方式".into()),
                 };
@@ -108,15 +122,38 @@ fn monitor(
                 let _ = reply.send(outcome);
             }
             Err(mpsc::RecvTimeoutError::Timeout) if enabled => {
-                let retry = retries > 0 && !adjacent(own, target);
-                if !retry {
-                    retries = 0;
-                }
-                if arrange(own, &mut target, &wanted, retry).is_err() {
-                    retries = 0;
-                }
-                if retries > 0 {
+                let retry = retries > 0 && (raise_on_split || !adjacent(own, target));
+                if retry {
                     retries -= 1;
+                } else {
+                    retries = 0;
+                }
+                if arrange(
+                    own,
+                    &mut target,
+                    &mut pinned,
+                    &wanted,
+                    retry,
+                    &mut raise_on_split,
+                )
+                .is_err()
+                {
+                    retries = 0;
+                }
+                if !target.is_null() && ready_to_follow(own, target) {
+                    let foreground = unsafe { GetForegroundWindow() };
+                    if foreground != last_foreground && foreground == target {
+                        if follow_foreground(own, target) {
+                            last_foreground = foreground;
+                        }
+                    } else {
+                        if foreground != last_foreground && foreground == own {
+                            raise(target, own);
+                        }
+                        last_foreground = foreground;
+                    }
+                } else {
+                    last_foreground = null_mut();
                 }
             }
             _ => (),
@@ -237,31 +274,156 @@ fn bounds(w: HWND) -> Option<(BoxPx, BoxPx)> {
     Some((rect(raw), rect(visible)))
 }
 
-fn position(w: HWND, goal: BoxPx) -> bool {
-    let Some((raw, seen)) = bounds(w) else {
-        return false;
-    };
-    if seen == goal {
-        return true;
-    }
+const POSITION_FLAGS: SET_WINDOW_POS_FLAGS =
+    SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS;
+
+fn raise(w: HWND, after: HWND) -> bool {
     unsafe {
         SetWindowPos(
             w,
-            null_mut(),
-            goal.x + raw.x - seen.x,
-            goal.y + raw.y - seen.y,
-            goal.w + raw.w - seen.w,
-            goal.h + raw.h - seen.h,
-            SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS,
+            after,
+            0,
+            0,
+            0,
+            0,
+            POSITION_FLAGS | SWP_NOSIZE | SWP_NOMOVE,
         ) != 0
     }
 }
 
-fn arrange(own: HWND, target: &mut HWND, wanted: &str, split: bool) -> Result<bool, String> {
-    if !locate(target, wanted) {
+fn follow_foreground(own: HWND, target: HWND) -> bool {
+    let flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOSIZE | SWP_NOMOVE;
+    let place = |after| unsafe { SetWindowPos(own, after, 0, 0, 0, 0, flags) != 0 };
+    let topmost = |w| unsafe { GetWindowLongPtrW(w, GWL_EXSTYLE) & WS_EX_TOPMOST as isize != 0 };
+    let placed = || unsafe { GetWindow(target, GW_HWNDNEXT) == own && !topmost(own) };
+    let keep_normal_band = || {
+        if topmost(own) {
+            place(HWND_NOTOPMOST);
+        }
+        if topmost(own) {
+            // HWND_BOTTOM also clears topmost if demotion did not take effect.
+            place(HWND_BOTTOM);
+        }
+        !topmost(own)
+    };
+
+    if unsafe { IsHungAppWindow(own) != 0 || GetForegroundWindow() != target } {
+        return false;
+    }
+    if !keep_normal_band() {
+        return false;
+    }
+    if topmost(target) {
+        // Keep the sidebar in the normal band even if PowerPoint is topmost.
+        let raised = place(HWND_TOP);
+        return keep_normal_band() && raised;
+    }
+    if placed() || (place(target) && placed()) {
+        return true;
+    }
+    if !keep_normal_band() {
+        return false;
+    }
+    // Avoid flashing over the editor if its placement has not settled yet.
+    let Some((_, ppt)) = bounds(target) else {
+        return false;
+    };
+    let Some((_, sidebar)) = bounds(own) else {
+        return false;
+    };
+    let overlaps = ppt.x < sidebar.x + sidebar.w
+        && sidebar.x < ppt.x + ppt.w
+        && ppt.y < sidebar.y + sidebar.h
+        && sidebar.y < ppt.y + ppt.h;
+    if overlaps || unsafe { GetForegroundWindow() != target } || !ready_to_follow(own, target) {
+        return false;
+    }
+    // A normal-band request from a background process can leave the sidebar
+    // behind a maximized window. Promote and demote synchronously on our HWND.
+    place(HWND_TOPMOST);
+    if !keep_normal_band() || unsafe { GetForegroundWindow() != target } || topmost(target) {
+        return false;
+    }
+    place(target);
+    keep_normal_band() && placed()
+}
+
+fn position(w: HWND, goal: BoxPx, bring_to_top: bool) -> bool {
+    let Some((raw, seen)) = bounds(w) else {
+        return false;
+    };
+    if seen == goal {
+        return !bring_to_top || raise(w, HWND_TOP);
+    }
+    let flags = POSITION_FLAGS | if bring_to_top { 0 } else { SWP_NOZORDER };
+    unsafe {
+        SetWindowPos(
+            w,
+            HWND_TOP,
+            goal.x + raw.x - seen.x,
+            goal.y + raw.y - seen.y,
+            goal.w + raw.w - seen.w,
+            goal.h + raw.h - seen.h,
+            flags,
+        ) != 0
+    }
+}
+
+fn in_slide_show(ppt: HWND) -> bool {
+    // A visible slide show in the editor's process may be on another monitor.
+    let class: Vec<u16> = "screenClass"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut ppt_pid = 0;
+    unsafe { GetWindowThreadProcessId(ppt, &mut ppt_pid) };
+    if ppt_pid == 0 {
+        return false;
+    }
+    let mut show = null_mut();
+    for _ in 0..512 {
+        show = unsafe { FindWindowExW(null_mut(), show, class.as_ptr(), null()) };
+        if show.is_null() {
+            return false;
+        }
+        let mut show_pid = 0;
+        unsafe {
+            GetWindowThreadProcessId(show, &mut show_pid);
+            if show_pid == ppt_pid && IsWindowVisible(show) != 0 && IsIconic(show) == 0 {
+                return true;
+            }
+        }
+    }
+    true
+}
+
+fn ready_to_follow(own: HWND, ppt: HWND) -> bool {
+    unsafe {
+        IsIconic(ppt) == 0
+            && IsIconic(own) == 0
+            && IsZoomed(own) == 0
+            && IsHungAppWindow(ppt) == 0
+            && !in_slide_show(ppt)
+    }
+}
+
+fn arrange(
+    own: HWND,
+    target: &mut HWND,
+    pinned: &mut HWND,
+    wanted: &str,
+    split: bool,
+    raise_on_split: &mut bool,
+) -> Result<bool, String> {
+    if !locate(target, wanted) || (!pinned.is_null() && *target != *pinned) {
+        *target = null_mut();
         return Ok(false);
     }
     let ppt = *target;
+    *pinned = ppt;
+    if unsafe { IsHungAppWindow(ppt) != 0 } || in_slide_show(ppt) {
+        return Ok(false);
+    }
     let result = match work_area(ppt) {
         Some(work) => work,
         None => return Ok(false),
@@ -275,7 +437,7 @@ fn arrange(own: HWND, target: &mut HWND, wanted: &str, split: bool) -> Result<bo
         for h in [ppt, own] {
             if unsafe { IsZoomed(h) != 0 || IsIconic(h) != 0 } {
                 unsafe {
-                    ShowWindowAsync(h, SW_RESTORE);
+                    ShowWindowAsync(h, SW_SHOWNOACTIVATE);
                 }
                 for _ in 0..20 {
                     thread::sleep(Duration::from_millis(25));
@@ -283,9 +445,23 @@ fn arrange(own: HWND, target: &mut HWND, wanted: &str, split: bool) -> Result<bo
                         break;
                     }
                 }
+                if unsafe { IsZoomed(h) != 0 || IsIconic(h) != 0 } {
+                    return Ok(false);
+                }
             }
         }
-        return Ok(position(ppt, left) && position(own, right));
+        if !locate(target, wanted) || *target != ppt {
+            *target = null_mut();
+            return Ok(false);
+        }
+        if !ready_to_follow(own, ppt) {
+            return Ok(false);
+        }
+        let placed = position(ppt, left, *raise_on_split) && position(own, right, *raise_on_split);
+        if placed {
+            *raise_on_split = false;
+        }
+        return Ok(placed);
     }
     if unsafe { IsIconic(ppt) != 0 || IsIconic(own) != 0 || IsZoomed(own) != 0 } {
         return Ok(false);
@@ -293,5 +469,9 @@ fn arrange(own: HWND, target: &mut HWND, wanted: &str, split: bool) -> Result<bo
     let (Some((_, frame)), Some((_, side))) = (bounds(ppt), bounds(own)) else {
         return Ok(false);
     };
-    Ok(position(own, geometry::follow(result, frame, side.w, dpi)))
+    Ok(position(
+        own,
+        geometry::follow(result, frame, side.w, dpi),
+        false,
+    ))
 }

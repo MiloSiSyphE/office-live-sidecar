@@ -80,10 +80,6 @@ function Assert-Visibility([string]$Name,[int]$Rows,[int]$Cols,[string]$Bounds='
     }
     Write-Host "PASS $Name rows=$Rows columns=$Cols" ($trace | ConvertTo-Json -Depth 6 -Compress)
 }
-function Set-HiddenSpan($Tab,[string]$Address,[bool]$Hidden) {
-    $range=$Tab.Range($Address)
-    try {$range.Hidden=$Hidden} finally {Release-VisibilityObject $range}
-}
 $excel=$books=$book=$tabs=$raw=$offset=$filter=$area=$null
 $owned=$false
 try {
@@ -110,7 +106,7 @@ try {
         (($initial | Where-Object axis -eq 'columns').hiddenSpans -join ',') -ne 'C:C') {throw 'Initial fixture mismatch.'}
     Assert-Visibility Raw 2 1
     $raw=$book.Worksheets.Item('Raw')
-    foreach ($span in @('5:5','9:9','C:C')) {Set-HiddenSpan $raw $span $false}
+    foreach ($span in @('5:5','9:9','C:C')) {Set-SmokeHiddenSpan $raw $span $false}
     Assert-Visibility Raw 0 0
     Release-VisibilityObject $raw
     $raw=$null
@@ -126,9 +122,9 @@ try {
     $tabs=$book.Worksheets
     $raw=$tabs.Item('Raw')
     Assert-Visibility Raw 0 0 '1:145/A:L'
-    foreach ($span in @('5:5','9:9','C:C')) { Set-HiddenSpan $raw $span $true }
+    foreach ($span in @('5:5','9:9','C:C')) { Set-SmokeHiddenSpan $raw $span $true }
     Assert-Visibility Raw 2 1
-    foreach ($span in @('5:5','9:9','C:C')) { Set-HiddenSpan $raw $span $false }
+    foreach ($span in @('5:5','9:9','C:C')) { Set-SmokeHiddenSpan $raw $span $false }
     Assert-Visibility Raw 0 0
     $filter=$raw.Range('A1:L145')
     [void]$filter.AutoFilter(3,'W09')
@@ -140,11 +136,11 @@ try {
     $area=$offset.Range('D10:J22')
     $area.Value2=1.0
     Assert-Visibility Offset 0 0 '10:22/D:J'
-    Set-HiddenSpan $offset '12:18' $true
-    Set-HiddenSpan $offset 'F:H' $true
+    Set-SmokeHiddenSpan $offset '12:18' $true
+    Set-SmokeHiddenSpan $offset 'F:H' $true
     Assert-Visibility Offset 7 3
-    Set-HiddenSpan $offset '12:18' $false
-    Set-HiddenSpan $offset 'F:H' $false
+    Set-SmokeHiddenSpan $offset '12:18' $false
+    Set-SmokeHiddenSpan $offset 'F:H' $false
     Assert-Visibility Offset 0 0
 } finally {
     foreach ($item in @($area,$filter,$offset,$raw,$tabs)) { Release-VisibilityObject $item }

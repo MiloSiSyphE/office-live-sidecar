@@ -24,8 +24,9 @@ def replace(data, name, func):
 
 with tempfile.TemporaryDirectory() as td:
     work = Path(td)
-    env = dict(os.environ, XDG_DATA_HOME=td)
-    sp.run([*bridge, '--test-qa', str(sample)], env=env, check=True)
+    env = dict(os.environ, PPTLIVE_QA_DATA_ROOT=str(work/'host-profile'))
+    qa_env = dict(env, PPTLIVE_QA_DATA_ROOT=str(work/'qa-profile'))
+    sp.run([*bridge, '--test-qa', str(sample)], env=qa_env, check=True)
     for path in [sample, *map(Path,sys.argv[1:])]:
         data = inspect(path)
         assert data['reader']=='pptx-xlsx' and data['embedded'] and data['range']=='A1:C5'

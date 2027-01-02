@@ -25,9 +25,31 @@ internal static class Program
             GC.Collect();lastGc=DateTime.UtcNow;
         }
     }
+    /// <summary>Runs <paramref name="f"/> on the COM STA and waits. For worker threads only: never call from the STA itself.</summary>
+    internal static T OnSta<T>(Func<T> f,CancellationToken ct){
+        var done=new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        work.Add(()=>{
+            try{ct.ThrowIfCancellationRequested();done.SetResult(f());}
+            catch(Exception e){done.SetException(e);}
+        });
+        try{return done.Task.WaitAsync(ct).GetAwaiter().GetResult();}
+        catch(AggregateException e) when(e.InnerException!=null){throw e.InnerException;}
+    }
+    /// <summary>Long jobs (model calls, solver) run off the STA. The slot also blocks other ops, like a chat turn.</summary>
+    static void Background(string id,Func<CancellationToken,object> job){
+        chat=CancellationTokenSource.CreateLinkedTokenSource(done.Token);
+        var token=chat.Token;
+        _=Task.Run(()=>{
+            object? result=null;Exception? failure=null;
+            try{result=job(token);}
+            catch(Exception e){failure=e is OperationCanceledException?new Exception("已取消，原稿未改动。"):e;}
+            work.Add(()=>{chat!.Dispose();chat=null;Reply(id,result,failure);Poll(true);});
+        });
+    }
     static void Poll(bool force=false){
         var window=chat==null&&OperatingSystem.IsWindows()&&OleEditing.Monitoring?OleEditing.WindowStatus():null;
-        if(window?.anchorInputEnabled==false){
+        if(window is {anchorInputEnabled:false} or {editOwned:true}){
+            Session.ObserveOpticalPage(0);
             OleEditing.Poll(null,window);
             return;
         }
@@ -36,10 +58,17 @@ internal static class Program
         catch(Office.BindingLostException e){item=new{lost=true,error=e.Message};}
         catch(Exception e){item=new{error=e.Message};}
         if(chat==null&&OperatingSystem.IsWindows()){
-            try{OleEditing.Poll(Wire.Obj(item),window);}
+            try{
+                var binding=Office.BindingId;
+                OleEditing.Poll(Wire.Obj(item),window);
+                if(Office.BindingId!=binding)item=Office.Selection();
+            }
             catch(Exception e){Session.ExcelMonitorError(e);}
         }
         string t=Wire.Dump(item);if(force||t!=last){last=t;Wire.Push("selection",item);}
+        Session.ObserveOpticalPage(Wire.Obj(item).I("slideId"));
+        Session.SyncPermission();
+        if(chat==null)Session.ObserveTweaks();
     }
     static void Reply(string id,object? result=null,Exception? e=null){
         if(e is Office.RevisionException revision)
@@ -85,7 +114,9 @@ internal static class Program
         string id="";
         try{
             var r=JsonNode.Parse(line)!.AsObject();id=r.S("id");string op=r.S("op");var a=r["args"] as J??new();
-            if(op=="cancel"){chat?.Cancel();Reply(id,new{cancelled=true});return;}
+            if(op=="style_apply_fast")op="style_fast_apply";
+            if(op is "cancel" or "optical_cancel"){chat?.Cancel();Reply(id,new{cancelled=true});return;}
+            if(op is "permission_decide" or "permission_revoke" or "permission_full_tools"){Reply(id,Session.PermissionOp(op,a));return;}
             if(chat!=null)throw new Exception("请等本轮对话完成或先停止。");
             if(op=="chat"){
                 string prompt=a.S("prompt").Trim();
@@ -108,6 +139,12 @@ internal static class Program
                     });
                 });
                 return;
+            }
+            if(op=="style_absorb"){Background(id,ct=>Session.Absorb(a,ct));return;}
+            if(op=="optical_run"||(op=="optical_align"&&a.B("previewOnly"))){
+                if(op=="optical_align")a.Remove("consentUpload");
+                if(Office.BoundPath==null)throw new Exception("请先导入或新建演示文稿。");
+                Background(id,ct=>Session.RunOptical(a,ct));return;
             }
             using var input=CancellationTokenSource.CreateLinkedTokenSource(done.Token);
             direct=input;
@@ -184,7 +221,7 @@ internal static class Program
         }
         if(args.Length==2&&args[0]=="--test-qa"){QaChecks.Run(args[1]);return 0;}
         if(args.Length==2&&args[0]=="--test-pipe"){
-            var input=new Agent.Input(args[1],"test","{}","",false);
+            var input=new Agent.Input(args[1],"test","{}","",PermissionMode.ReadOnly);
             var answer=Agent.Run(input,(op,a,ct)=>Task.FromResult<object>(new{hello=true}),CancellationToken.None).GetAwaiter().GetResult();
             if(answer!="verified relay")return 1;
             Console.WriteLine("Test CLI, MCP relay and read-only gate verified.");
@@ -194,6 +231,13 @@ internal static class Program
         if(args.Length==4&&args[0]=="--inspect-chart"){
             try{Wire.Send(ChartPackage.Read(args[1],int.Parse(args[2]),int.Parse(args[3])));return 0;}
             catch(Exception e){Wire.Send(new{error=e.Message});return 1;}
+        }
+        if(args.Length>=3&&args[0]=="--style-absorb"){
+            // Offline Layer 1 only: deterministic extraction, no model call, nothing written but the output file.
+            try{
+                var profile=StyleAbsorber.Absorb(args.Skip(2).Select(Path.GetFullPath).ToList(),null,null,CancellationToken.None);
+                File.WriteAllText(args[1],Wire.Dump(profile));return 0;
+            }catch(Exception e){Wire.Send(new{error=e.Message});return 1;}
         }
         if(args.Contains("--self-test")){Checks.Run();return 0;}
         if(args.Contains("--mcp")){
@@ -210,7 +254,7 @@ internal static class Program
                     var copy=line;
                     // Cancellation must also reach long transactions on the COM STA.
                     try{
-                        if(JsonNode.Parse(line) is J message&&message.S("op")=="cancel")
+                        if(JsonNode.Parse(line) is J message&&message.S("op") is "cancel" or "optical_cancel")
                             (Volatile.Read(ref chat)??Volatile.Read(ref direct))?.Cancel();
                     }catch(System.Text.Json.JsonException){}catch(ObjectDisposedException){}
                     work.Add(()=>Handle(copy));
@@ -234,9 +278,16 @@ internal static class Program
     }
 }
 
-internal static class Session
+internal static partial class Session
 {
-    public static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PowerPointLive");
+    public static readonly string Root=DataRoot();
+    static string DataRoot(){
+#if DEBUG
+        if(Environment.GetEnvironmentVariable("PPTLIVE_QA_DATA_ROOT") is {Length:>0} qaDataRoot)
+            return Path.GetFullPath(qaDataRoot);
+#endif
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PowerPointLive");
+    }
     static string Prefs=>Path.Combine(Root,"PowerPoint_Preferences.md");
     static string folder="";
     internal static string? QaRoot{get;private set;}
@@ -321,7 +372,8 @@ internal static class Session
         }
     }
     static readonly Stack<Snapshot> undo=new();
-    static readonly List<object> history=new();
+    sealed record ChatHistory(string ask,string answer,string[] tools,JsonNode? labels,List<object> actions,JsonNode? labelsEn,bool error);
+    static readonly List<ChatHistory> history=new();
     static bool agentSnapshot;
     static Conversation? turn;
     static string? turnId,turnBinding;
@@ -330,23 +382,21 @@ internal static class Session
     static readonly List<string> usedTools=new();
     public static int Count=>undo.Count;
     static string Unique(string stem)=>Path.Combine(folder,ManagedName(stem)+"-"+DateTime.Now.ToString("HHmmssfff")+"-"+Guid.NewGuid().ToString("N")[..5]+".pptx");
-    static object Status()=>new {version="1.4.4",profile=Profile.Public(),pending,original=Office.Original,bindingId=Office.BindingId,bindingLost=Office.BindingLost,bound=Office.BoundPath!=null,path=Office.BoundPath,undo=Count,history,claude=Agent.Find()!=null,prefs=File.Exists(Prefs)?File.ReadAllText(Prefs):"",tools=Mcp.Ops.Count};
+    static object Status()=>new {version="1.4.4",permission=PermissionState(),profile=Profile.Public(),pending,original=Office.Original,bindingId=Office.BindingId,bindingLost=Office.BindingLost,bound=Office.BoundPath!=null,path=Office.BoundPath,undo=Count,history,claude=Agent.Find()!=null,prefs=File.Exists(Prefs)?File.ReadAllText(Prefs):"",tools=Mcp.Ops.Count};
     static void Log(string op,J a,string state,object? extra=null){
 
         try{
             var row=new {at=DateTimeOffset.Now,bindingId=Office.BindingId,turnId,op,state,slideId=a["slideId"],ids=a["ids"],keys=a.Select(p=>p.Key).ToArray(),extra};
             string line=Wire.Dump(row);
-            diagnostics.Enqueue(line);while(diagnostics.Count>500)diagnostics.Dequeue();
-            if(folder.Length>0)File.AppendAllText(Path.Combine(folder,"operations.jsonl"),line+"\n");
+            lock(diagnostics){
+                diagnostics.Enqueue(line);while(diagnostics.Count>500)diagnostics.Dequeue();
+                if(folder.Length>0)File.AppendAllText(Path.Combine(folder,"operations.jsonl"),line+"\n");
+            }
         }catch(Exception e) when(e is IOException or UnauthorizedAccessException){}
     }
     public static void Phase(string state,int page,object? detail=null){
         Log("chart_revision",new J{{"slideId",page}},state,detail);
         Wire.Push("transaction",new{stage=state,slideId=page});
-    }
-    // Native chart data revisions explicitly advance the same turn to the verified successor.
-    public static void ContinueOnRevision(){
-        if(turn!=null)turnBinding=Office.BindingId;
     }
     static void ValidateTurn(){
         if(turn==null||turnBinding!=Office.BindingId)throw new InvalidOperationException("本轮文稿绑定已失效。");
@@ -381,8 +431,13 @@ internal static class Session
             throw new IOException("副本已保存但无法打开。请从文件菜单重新选择。"+e.Message,e);
         }
         folder=Office.Original?"":Path.GetDirectoryName(dest)!;
+        bool recoveredNewDocument=pending!=null&&recover;
         pending=pendingOp=pendingInput=null;
-        if(previousBinding!=Office.BindingId){OleEditing.Reset();undo.Clear();history.Clear();completedSteps.Clear();}
+        if(previousBinding!=Office.BindingId){
+            SyncPermission();
+            OleEditing.Reset();undo.Clear();history.Clear();completedSteps.Clear();clarification=null;
+            if(op!="reconnect"||recoveredNewDocument)Profile.ResetTemplate();
+        }
         object? audit=null;
         try{audit=Office.Direct("layout_audit",new J());}catch(Exception e){Log("layout_audit",a,"error",new{e.HResult});}
         return new{binding.overview,binding.selection,status=Status(),audit,excelState=OleEditing.CurrentState};
@@ -390,7 +445,9 @@ internal static class Session
     static object Connect(J a){
         var binding=Office.Connect(a.S("key"));
         folder="";
-        OleEditing.Reset();undo.Clear();history.Clear();completedSteps.Clear();
+        SyncPermission();
+        OleEditing.Reset();undo.Clear();history.Clear();completedSteps.Clear();clarification=null;
+        Profile.ResetTemplate();
         pending=pendingOp=pendingInput=null;
         return new{binding.overview,binding.selection,status=Status()};
     }
@@ -403,6 +460,7 @@ internal static class Session
         OleEditing.Reset();
         var dest=Unique("Restored");
         var binding=Office.RestoreRevision(snap.file,dest,snap.page);
+        SyncPermission();
         undo.Pop();history.RemoveRange(snap.turns,history.Count-snap.turns);
         object selection=binding.selection;
         Log("restore_snapshot",new J(),"ok",Path.GetFileName(snap.file));
@@ -423,6 +481,7 @@ internal static class Session
         try{
             if(turn==null||!agentSnapshot)throw new Exception("需要全工具对话和可回退的副本。");
             ValidateTurn();
+            AuthorizeAgent("powershell_com",a);
             Office.RequireScriptActive();
             turn.Resolve("powershell_com",a);
             var body=Wire.Dump(turn.ScriptInput(a));
@@ -445,6 +504,7 @@ internal static class Session
         try{
             if(inAgent){
                 ValidateTurn();
+                AuthorizeAgent(op,a);
                 if(op=="workbook_inspect"||op=="workbook_read")return turn!.Local(op,a);
                 if(op=="data_read"){var value=turn!.Read(a);Log(op,a,"ok");return value;}
                 op=turn!.Resolve(op,a);
@@ -507,6 +567,7 @@ internal static class Session
             case "logs":return ExportLog(a.S("path"));
             case "tools":return Mcp.Catalog();
         }
+        if(StyleOp(op,a) is { } styleResult)return styleResult;
         if(Office.BoundPath==null)throw new Exception("请先导入或新建演示文稿。");
         if(op=="selection_refs"&&!inAgent)return Office.SelectionReferences();
         if(op=="excel_edit_status"&&!inAgent)return OleEditing.WindowStatus();
@@ -523,6 +584,7 @@ internal static class Session
         if(op=="template_choose"&&!inAgent)return Templates.Choose(a.S("path"));
         if(op=="rewind")return Restore();
         if((Mcp.Ops.TryGetValue(op,out var capability)&&capability.write)||op=="picture_add")Office.RequireWritable();
+        if(OpticalOp(op,a,inAgent) is { } opticalResult)return opticalResult;
         if(op=="style_remember"){
             var style=Wire.Obj(Office.Direct("style_extract",a));
             if(a["fields"] is JsonArray fields){
@@ -602,9 +664,11 @@ internal static class Session
         if(Office.BoundPath==null)throw new Exception("请先导入或新建演示文稿。");
         if(Agent.Find()==null)throw new Exception("没有找到 Claude Code。请安装并登录后重新打开应用。");
         agentSnapshot=false;usedTools.Clear();
-        bool allow=a.B("allow")&&!Office.Original;
-        var conversation=new Conversation(a,Office.Selection(),history);
-        var context=Wire.Dump(conversation.context);
+        var mode=ChooseMode(a);
+        bool allow=mode!=PermissionMode.ReadOnly;
+        var modelHistory=history.Select(t=>new{t.ask,t.answer,t.tools,t.labels,t.actions});
+        var conversation=new Conversation(a,Office.Selection(),modelHistory);
+        var context=WithStyleProfile(Wire.Dump(conversation.context));
         if(allow){
             Office.RequireWritable();
             SnapshotNow();
@@ -613,14 +677,16 @@ internal static class Session
         turn=conversation;
         turnId=Guid.NewGuid().ToString("N");
         turnBinding=Office.BindingId;
-        Log("chat",a,"start");
-        return new(Office.Original?Path.GetTempPath():folder,a.S("prompt"),context,File.Exists(Prefs)?File.ReadAllText(Prefs):"",allow);
+        gate.BeginTurn(mode,turnBinding,turnId);
+        Log("chat",a,"start",new{mode=ModeName(mode)});
+        return new(Office.Original?Path.GetTempPath():folder,a.S("prompt"),context,File.Exists(Prefs)?File.ReadAllText(Prefs):"",mode,gate);
     }
     public static object EndChat(string ask,string answer,Exception? error){
         if(error==null||agentSnapshot){
             if(!agentSnapshot)undo.Push(new("",0,history.Count));
-            history.Add(new{ask,answer=error?.Message??answer,tools=usedTools.ToArray(),turn!.labels,turn.actions});
+            history.Add(new(ask,error?.Message??answer,usedTools.ToArray(),turn!.labels,turn.actions,turn.labelsEn,error!=null));
         }
+        foreach(var gone in gate.EndTurn())Wire.Push("permission_cancel",new{id=gone});
         Log("chat",new J(),error==null?"ok":"error");
         var reply=new{answer,undo=Count,references=turn?.Refresh(),tools=usedTools.ToArray(),path=Office.BoundPath,bindingId=Office.BindingId,changed=turn?.initialPath!=Office.BoundPath};
         turn=null;turnId=turnBinding=null;return reply;

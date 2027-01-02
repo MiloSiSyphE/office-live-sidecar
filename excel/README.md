@@ -179,6 +179,8 @@ $sheet.PageSetup.FitToPagesTall = 1
 
 开发入口准备 Bridge 和工作流，启动 Vite 与 Tauri。前端支持热更新，Rust 由 Tauri 监视。修改 C# 或根目录工作流后，退出应用并重跑开发入口。应用运行时请勿覆盖正在使用的 Bridge。两个入口会创建 `src-tauri\binaries\excel-com-bridge-x86_64-pc-windows-msvc.exe`，安装后由 Tauri 去掉目标后缀。
 
+手动构建应用可在 `excel/` 运行 `npm run tauri build`。若直接用 Cargo，先按上述脚本准备 Bridge 和工作流并运行 `npm run build`，然后运行 `cargo build --release --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol`。缺少 `tauri/custom-protocol` 时，即使使用 `--release`，WebView 仍会尝试连接 Vite 开发地址 `127.0.0.1:1420`。
+
 ## 复验
 
 本版实测范围及公式回归命令见 [VALIDATION.md](VALIDATION.md)。
@@ -198,6 +200,8 @@ powershell.exe -NoProfile -STA -File .\scripts\advanced-smoke.ps1
 
 前五项不需要真实工作簿。UI 测试运行真实 React 与 Chat，使用 Edge 或 `CHROMIUM_PATH` 指定的 Chromium，并模拟 Tauri 通信。最后一项需要交互式 Windows 会话和桌面 Excel。它只允许使用新建的独立 Excel 进程，测试结束后关闭临时工作簿且不保存。运行中不要操作它新开的 Excel 窗口。加 `-IncludeVba` 才会在临时工作簿内创建和运行算术测试函数，脚本不会改信任中心设置。加 `-IncludePivotChart` 检查原生透视图绑定。两项可分别启用。
 
+Windows 11 / Office 16 复测时，`excel-smoke.ps1` 的两次普通图表创建会先选中透视表范围之外的空白单元格。Excel 的 `SeriesCollection.NewSeries` 不支持 PivotChart。若仍出现 `0x800A03EC`，需在实机确认新图表的 `PivotLayout` 和创建前选区，才能确定原因。`excel-smoke.ps1` 和 `hidden-smoke.ps1` 通过整行或整列对象的 COM 属性写入 `Hidden`，随后由独立桥接客户端读回范围和计数。
+
 本地权限测试可在 Windows 上运行 `cargo test --manifest-path src-tauri/Cargo.toml --lib permission_cli_smoke -- --ignored --nocapture`，使用真实 Claude Code 和模拟 API、MCP。环境变量见 VALIDATION.md。
 
 可选的 Claude 连接测试用 Node.js 和本机 CLI，通过临时配置检查全部 49 个工具。仅发送初始化与 MCP 状态请求，不提交模型问题或读取单元格。可在源码目录执行 `node scripts/claude-smoke.mjs .\artifacts\ExcelComBridge.exe`，或将参数换成便携版的 `bin\ExcelComBridge.exe` 完整路径。
@@ -209,7 +213,7 @@ powershell.exe -NoProfile -STA -File .\scripts\advanced-smoke.ps1
 | 组件 | 行为 |
 | --- | --- |
 | 窗口追踪 | 两个窗口分别保持各自的顶层句柄。默认约按 68% 和 32% 划分可用桌面，窄屏会为 Chat 留出可用宽度。专门的 Win32 消息循环监听前台切换、位置、最小化和销毁事件，使用 DWM 可见边界校正。布局线程无权更换 COM 目标。 |
-| COM 生命周期 | 监听、导入和 MCP 进程分别用专属 STA 工作线程，通过 EXCEL7 的原生对象模型挂载现有实例。对自动化返回的对象按作用域逆序释放。监听器对区域事件做 100 ms 防抖，每约 320 ms 核对绘图焦点，订阅活动图表的 Chart.Select 以接收系列和点，另有 2.5 秒心跳恢复漏发事件。退出关闭监听控制管道并等待清理，超时才终止子进程。 |
+| COM 生命周期 | 监听、导入和 MCP 进程分别用专属 STA 工作线程，通过 EXCEL7 的原生对象模型挂载现有实例。对自动化返回的对象按作用域逆序释放。监听器在 Excel 可响应且没有鼠标拖拽时只读探测选区。前台或选区刚变化时约每 225 ms 探测一次，后台稳定时约每 700 ms 探测一次。退出关闭监听控制管道并等待清理，超时才终止子进程。 |
 | Claude 启动 | 在系统临时目录生成 mcp.json，指定桥接程序绝对路径和 --mcp。通过 --mcp-config 与 --append-system-prompt 追加服务及工作流。Chat启动时默认传 `--permission-mode auto`。按 `--allowedTools` 传递精确的 `mcp__excel-live__工具名`，不放行整个服务。用 `--settings` 的 `permissions.ask` 指定逐次审批工具，不改写全局设置。Chat 另用双向流式 JSON 和 stdio 接收审批请求及实际模式。工作目录在本机应用数据目录的 ClaudeWorkspace 子目录。应用正常退出清理临时配置。 |
 | 进程管理 | Windows Job Object 管理 Claude Code 与其 MCP 子进程。Excel 与持有工作簿的桥接进程独立。保留本地适配库及其许可证，未注册前端终端命令。 |
 | 读写与格式 | get_active_context、read_range、write_range、format_range。单次读取上限 50,000 个单元格，写入上限 10,000 个。写入公式必须设置 is_formula。format_range 支持字体、颜色、数字格式、对齐、换行、边框和自动调整列宽或行高。 |

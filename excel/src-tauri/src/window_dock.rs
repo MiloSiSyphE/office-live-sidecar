@@ -211,6 +211,7 @@ mod win {
     type Reply = Sender<Result<(), String>>;
     enum Action {
         Enable(bool, Reply),
+        Pin(bool, Reply),
         Snap(Reply),
         Imported(isize, u32, Reply),
         Clear(Reply),
@@ -252,6 +253,7 @@ mod win {
                         binding: None,
                         error: None,
                         enabled: true,
+                        pinned: false,
                         split: false,
                         hotkey: false,
                         minimized: false,
@@ -316,6 +318,10 @@ mod win {
 
         pub fn set_enabled(&self, enabled: bool) -> Result<(), String> {
             self.request(|reply| Action::Enable(enabled, reply))
+        }
+
+        pub fn set_pinned(&self, enabled: bool) -> Result<(), String> {
+            self.request(|reply| Action::Pin(enabled, reply))
         }
 
         fn request(&self, action: impl FnOnce(Reply) -> Action) -> Result<(), String> {
@@ -384,6 +390,7 @@ mod win {
         error: Option<String>,
         published: Option<isize>,
         enabled: bool,
+        pinned: bool,
         split: bool,
         hotkey: bool,
         minimized: bool,
@@ -437,6 +444,16 @@ mod win {
                     self.error = None;
                     self.notify();
                     let _ = reply.send(Ok(()));
+                    self.refresh();
+                }
+                Action::Pin(on, reply) => {
+                    let after = if on { HWND_TOPMOST } else { HWND_NOTOPMOST };
+                    let result = set_z_order(self.side, after).map_err(|e| e.to_string());
+                    if result.is_ok() {
+                        self.pinned = on;
+                        self.foreground = false;
+                    }
+                    let _ = reply.send(result);
                     self.refresh();
                 }
                 Action::Snap(reply) => {
@@ -589,6 +606,7 @@ mod win {
             self.restore_side();
             self.was_visible = true;
             if unsafe { IsIconic(self.side).as_bool() || IsZoomed(self.side).as_bool() } {
+                self.foreground = false;
                 return;
             }
             // Split once when a new workbook window appears. Later location
@@ -607,13 +625,12 @@ mod win {
             let Ok((_, excel)) = bounds(self.excel) else {
                 return;
             };
-            let active = unsafe { GetForegroundWindow() } == self.excel;
-            let raise = active && !self.foreground;
-            self.foreground = active;
             let dest = work.beside(excel, unsafe { GetDpiForWindow(self.excel) }, self.split);
-            if let Err(error) = place(self.side, dest, raise) {
+            if let Err(error) = place(self.side, dest, false) {
                 self.error = Some(error);
             }
+            let active = self.focused();
+            self.foreground = active && !self.pinned && (self.foreground || follow_foreground(self.side, self.excel));
         }
 
         fn snap(&mut self) -> Result<(), String> {
@@ -650,7 +667,8 @@ mod win {
                 return Err("Excel 窗口已关闭".into());
             }
             place(self.excel, left, true)?;
-            place(self.side, right, true)?;
+            place(self.side, right, !self.focused())?;
+            self.foreground = self.focused() && !self.pinned && follow_foreground(self.side, self.excel);
             self.minimized = false;
             self.enabled = true;
             self.error = None;
@@ -744,6 +762,56 @@ mod win {
             .and_then(|_| Frame::try_from(visible).ok())
             .unwrap_or(outer);
         Ok((outer, frame))
+    }
+
+    fn set_z_order(side: HWND, after: HWND) -> windows::core::Result<()> {
+        let flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOSIZE | SWP_NOMOVE;
+        unsafe { SetWindowPos(side, Some(after), 0, 0, 0, 0, flags) }
+    }
+
+    fn follow_foreground(side: HWND, excel: HWND) -> bool {
+        let place = |after| set_z_order(side, after).is_ok();
+        let topmost = |hwnd| unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST.0 as isize != 0 };
+        let adjacent = || unsafe { GetWindow(excel, GW_HWNDNEXT).ok() == Some(side) && !topmost(side) };
+        let normal_band = || {
+            if topmost(side) {
+                place(HWND_NOTOPMOST);
+                if topmost(side) {
+                    place(HWND_BOTTOM);
+                }
+            }
+            !topmost(side)
+        };
+        let ready = || unsafe {
+            GetForegroundWindow() == excel && IsWindowVisible(side).as_bool()
+                && !IsIconic(side).as_bool() && !IsHungAppWindow(side).as_bool()
+        };
+        if !ready() || !normal_band() {
+            return false;
+        }
+        if topmost(excel) {
+            return place(HWND_TOP) && normal_band();
+        }
+        if adjacent() || (place(excel) && adjacent()) {
+            return true;
+        }
+        let (Ok((_, a)), Ok((_, b))) = (bounds(excel), bounds(side)) else {
+            return false;
+        };
+        if a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom {
+            return false;
+        }
+        if !ready() || !normal_band() {
+            return false;
+        }
+        // A maximized third-party window can block a normal-band insertion.
+        // Promote only our HWND, then always demote before checking focus again.
+        place(HWND_TOPMOST);
+        if !normal_band() || !ready() || topmost(excel) {
+            return false;
+        }
+        place(excel);
+        normal_band() && adjacent()
     }
 
     fn place(hwnd: HWND, target: Frame, raise: bool) -> Result<(), String> {

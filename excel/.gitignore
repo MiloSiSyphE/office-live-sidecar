@@ -9,8 +9,6 @@
 /src-tauri/binaries/*.exe
 /src-tauri/target/
 /src-tauri/gen/
-/src-tauri/tauri-plugin-pty/target/
-/src-tauri/tauri-plugin-pty/Cargo.lock
 *.log
 .DS_Store
 /.codex/

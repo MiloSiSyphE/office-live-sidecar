@@ -9,46 +9,6 @@ using System.Text.Json.Nodes;
 
 namespace ExcelLive;
 
-// Win32 HWND values are 32-bit even on Win64.  The handle is a routing hint,
-// never an identity. Every acquisition gets a new 96-bit random suffix.
-internal static class BindingKey
-{
-    internal const string Variable = "EXCEL_SIDECAR_BINDING_ID";
-    internal const string Lost = "绑定的工作簿已关闭、另存或更换。已暂停，请明确重新选择工作簿。";
-    internal static string Create(nint root)
-    {
-        if (root <= 0 || (long)root > uint.MaxValue) throw new ArgumentException("Excel 窗口无效。");
-        return ((uint)root).ToString("x8", CultureInfo.InvariantCulture) +
-            Convert.ToHexString(RandomNumberGenerator.GetBytes(12)).ToLowerInvariant();
-    }
-    internal static nint Window(string? key)
-    {
-        if (key is not {Length:32} || !key.All(char.IsAsciiHexDigitLower) ||
-            !uint.TryParse(key.AsSpan(0,8),NumberStyles.AllowHexSpecifier,CultureInfo.InvariantCulture,out uint hwnd) ||
-            hwnd==0)
-            throw new InvalidOperationException("没有有效的工作簿绑定。请先导入或选择一个 Excel 窗口。");
-        return (nint)hwnd;
-    }
-    internal static void Require(nint root, string? key, nint? pinned=null)
-    {
-        if (Window(key)!=root || pinned.HasValue && pinned.Value!=root) throw new InvalidOperationException(Lost);
-    }
-    internal static void RequireTurn(string? requestId,string? configured,string? stamp)
-    {
-        // Offline protocol/validation fixtures have neither a live binding
-        // nor an Excel handle. Any COM access still requires Attach.
-        if(requestId==null && configured==null) return;
-        _=Window(configured);
-        if(configured!=requestId || stamp is not {Length:64} || !stamp.All(char.IsAsciiHexDigitUpper))
-            throw new InvalidOperationException(Lost);
-        if(OperatingSystem.IsWindows()) WorkbookAnchor.RequireTurnMarker(configured!,stamp);
-    }
-    internal static void Validate(WorkbookIdentity expected, WorkbookIdentity actual, bool sameObject)
-    {
-        if (!sameObject || actual!=expected) throw new InvalidOperationException(Lost);
-    }
-}
-
 // A separate, live STA owns the exact Workbook from the explicitly selected
 // Excel.Window. A client's RCW is compared only against a proxy unmarshalled
 // into *that same STA*. Neither a pointer nor a filename is used across STAs.
@@ -228,6 +188,7 @@ internal static class WorkbookAnchor
 
     static void ProbeClient(WorkbookIdentity identity,CancellationToken stop)
     {
+        stop.ThrowIfCancellationRequested();
         string executable=Environment.ProcessPath ?? throw new InvalidOperationException("找不到桥接程序。");
         var info=new ProcessStartInfo(executable) {
             CreateNoWindow=true, UseShellExecute=false,
@@ -249,12 +210,13 @@ internal static class WorkbookAnchor
             long deadline=Environment.TickCount64+15000;
             while(!probe.HasExited)
             {
-                stop.ThrowIfCancellationRequested();
-                // The native IBindCtx lives on this STA. Dispatch its RPCs.
+                // Finish an in-flight probe before revoking the IBindCtx it
+                // may still be using. Pump its RPCs even after stdin closes.
                 if(!SelectionWatcher.Pump() || Environment.TickCount64>=deadline)
                     throw new TimeoutException("跨进程校验工作簿超时。");
-                stop.WaitHandle.WaitOne(10);
+                probe.WaitForExit(10);
             }
+            stop.ThrowIfCancellationRequested();
             if(probe.ExitCode!=0) throw new COMException("工作簿身份校验失败。",probe.ExitCode);
         }
         finally
@@ -291,10 +253,14 @@ internal static class WorkbookAnchor
                     diagnostics.Hresult=diagnostics.CleanupHresult ?? "0x00000000";
                     Console.WriteLine(JsonSerializer.Serialize(new { @event="anchor_closed",bindingId=id,diagnostics },Program.Json));
                 }
+                if(diagnostics.CleanupHresult is { } cleanup)
+                    throw new AnchorCleanupException($"撤销 Excel 绑定失败（{cleanup}）。");
                 return;
             }
-            catch(Exception e) when (e is not OutOfMemoryException and not IOException && diagnostics.Stage is not ("ready" or "revoke"))
+            catch(Exception e) when (e is not OutOfMemoryException and not IOException and not AnchorCleanupException && diagnostics.Stage is not ("ready" or "revoke"))
             {
+                if(diagnostics.CleanupHresult is { } cleanup)
+                    throw new AnchorCleanupException($"撤销 Excel 绑定失败（{cleanup}）。", e);
                 if(stop.IsCancellationRequested) return;
                 diagnostics.Fail(e);
                 app.BoundIdentity=candidate;
@@ -379,3 +345,5 @@ internal sealed class AnchorFailedException(string packet) : Exception("Excel �
 {
     internal string Packet { get; } = packet;
 }
+
+internal sealed class AnchorCleanupException(string message, Exception? inner = null) : Exception(message, inner);

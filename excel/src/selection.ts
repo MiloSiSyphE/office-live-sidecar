@@ -74,8 +74,8 @@ export interface Status {
   selection: ExcelSelection | null
 }
 
-// ConPTY receives a reference only. Metadata, cell values and terminal
-// control characters must never be interpreted as keystrokes.
+// A reference carries the target only. Metadata, cell values and control
+// characters must never be interpreted as keystrokes.
 export function reference(selection: ExcelSelection | null): string | null {
   if (!selection?.sheet?.trim()) return null
   const o = selection.object

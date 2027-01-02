@@ -88,9 +88,132 @@ fn bridge_path() -> Result<PathBuf, String> {
     Err(format!("找不到 {exe}，请完整解压运行包。"))
 }
 
+/// Kill-on-close Job Object for the bridge process tree.
+///
+/// The job holds only the bridge child spawned by `launch` and what that child
+/// starts (Claude Code, Windows PowerShell). PowerPoint and Excel are COM
+/// servers started by the OS, never our children, and must never be assigned:
+/// closing the job would kill the user's Office.
+#[cfg(windows)]
+mod job {
+    use std::{
+        ffi::c_void, io, mem::size_of, os::windows::io::AsRawHandle, process::Child, ptr::null,
+    };
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, HANDLE},
+        System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+            SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        },
+    };
+
+    /// Owns the only handle to one job. Dropping it, or this process dying for
+    /// any reason, terminates every member.
+    pub struct Guard(HANDLE);
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            // SAFETY: the handle came from CreateJobObjectW, is never
+            // duplicated or inherited, and is closed exactly once here.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    fn kill_on_close() -> JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        limits
+    }
+
+    /// Places `child` (and so its future descendants) in a fresh job.
+    pub fn bind(child: &Child) -> Result<Guard, String> {
+        let fail = |step: &str| format!("{step} 失败（{}）", io::Error::last_os_error());
+        // SAFETY: a null name and security descriptor are valid. The handle is
+        // owned by `guard` from here on, so every early return closes it.
+        let job = unsafe { CreateJobObjectW(null(), null()) };
+        if job.is_null() {
+            return Err(fail("CreateJobObject"));
+        }
+        let guard = Guard(job);
+        let limits = kill_on_close();
+        // SAFETY: `limits` is a live JOBOBJECT_EXTENDED_LIMIT_INFORMATION and
+        // the length passed is its size.
+        let set = unsafe {
+            SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                &limits as *const _ as *const c_void,
+                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        };
+        if set == 0 {
+            return Err(fail("SetInformationJobObject"));
+        }
+        // SAFETY: std keeps the process handle (full access) open while `child` lives.
+        let assigned = unsafe { AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) };
+        if assigned == 0 {
+            return Err(fail("AssignProcessToJobObject"));
+        }
+        Ok(guard)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::{
+            process::{Command, Stdio},
+            thread,
+            time::{Duration, Instant},
+        };
+        use windows_sys::Win32::System::{
+            JobObjects::IsProcessInJob, Threading::GetCurrentProcess,
+        };
+
+        #[test]
+        fn drop_kills_members_and_never_joins_this_process() {
+            let mut member = Command::new("ping")
+                .args(["-n", "30", "127.0.0.1"])
+                .stdout(Stdio::null())
+                .spawn()
+                .expect("spawn ping");
+            let guard = bind(&member).expect("bind");
+            let in_job = |process: HANDLE| {
+                let mut inside = 0;
+                // SAFETY: both handles are live and `inside` outlives the call.
+                assert_ne!(unsafe { IsProcessInJob(process, guard.0, &mut inside) }, 0);
+                inside != 0
+            };
+            assert!(in_job(member.as_raw_handle() as HANDLE));
+            // SAFETY: GetCurrentProcess returns a pseudo handle that needs no close.
+            assert!(!in_job(unsafe { GetCurrentProcess() }));
+            drop(guard);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while member.try_wait().unwrap().is_none() {
+                if Instant::now() > deadline {
+                    let _ = member.kill();
+                    panic!("closing the job did not terminate its member");
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+}
+
+/// Non-Windows builds have no job objects; the guard is an inert token.
+#[cfg(not(windows))]
+mod job {
+    pub struct Guard;
+    pub fn bind(_: &std::process::Child) -> Result<Guard, String> {
+        Ok(Guard)
+    }
+}
+
 struct Session {
     child: Child,
     pipe: ChildStdin,
+    // Declared last so it drops last: whatever the bridge left behind dies with the job.
+    _job: Option<job::Guard>,
 }
 
 fn launch(tx: mpsc::Sender<Mail>, epoch: u64) -> Result<Session, String> {
@@ -107,6 +230,9 @@ fn launch(tx: mpsc::Sender<Mail>, epoch: u64) -> Result<Session, String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("启动 PowerPoint 服务失败（{e}）"))?;
+    // Best effort: if the host already forbids nesting jobs the app still works,
+    // only without the abnormal-exit reclaim.
+    let job = job::bind(&child).ok();
     let stdout = child.stdout.take().expect("stdout piped");
     let pipe = child.stdin.take().expect("stdin piped");
     thread::spawn(move || {
@@ -135,10 +261,20 @@ fn launch(tx: mpsc::Sender<Mail>, epoch: u64) -> Result<Session, String> {
             "PowerPoint 服务已断开。下一次操作时会重新连接，请先核对上次修改。".into(),
         ));
     });
-    Ok(Session { child, pipe })
+    Ok(Session {
+        child,
+        pipe,
+        _job: job,
+    })
 }
 
-fn shutdown(Session { mut child, pipe }: Session) {
+fn shutdown(
+    Session {
+        mut child,
+        pipe,
+        _job,
+    }: Session,
+) {
     // Closing stdin allows the STA to release COM objects on the correct thread.
     drop(pipe);
     let deadline = Instant::now() + Duration::from_millis(2500);

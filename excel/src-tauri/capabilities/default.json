@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-window",
-  "description": "Local sidecar UI. Native code owns the executable, arguments, PTY and Excel connection.",
+  "description": "Local sidecar UI. Native code owns the executable, arguments and Excel connection.",
   "windows": ["main"],
   "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }

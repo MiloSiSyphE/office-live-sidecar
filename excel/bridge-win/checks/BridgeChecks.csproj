@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../*.cs" />
+    <Compile Include="../Core/**/*.cs" />
     <None Include="../../examples/HiddenRegression.xlsx" Link="HiddenRegression.xlsx" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

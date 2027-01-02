@@ -11,11 +11,18 @@ internal static class McpStdioServer
     {
         while (!stop.IsCancellationRequested && Console.ReadLine() is { } line)
         {
-            var response = Dispatch(line);
-            if (response == null) continue;
-            Console.WriteLine(JsonSerializer.Serialize(response, Program.Json));
+            var text = Handle(line);
+            if (text == null) continue;
+            Console.WriteLine(text);
             Console.Out.Flush();
         }
+    }
+
+    /// <summary>One JSON-RPC line in, the serialized reply out (null for notifications). Shared by stdio and the STA host.</summary>
+    internal static string? Handle(string line)
+    {
+        var response = Dispatch(line);
+        return response == null ? null : JsonSerializer.Serialize(response, Program.Json);
     }
 
     static object? Dispatch(string line)

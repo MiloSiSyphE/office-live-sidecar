@@ -16,9 +16,9 @@
 | --- | --- | --- |
 | 贴合和绑定 | [窗口布局](excel/src-tauri/src/window_dock.rs)、[绑定交互](excel/src/components/BindingControls.tsx)、[状态](excel/src-tauri/src/binding.rs) | 多窗口、放映视图、同名文稿与重开 |
 | 持有实例 | [工作簿身份](excel/bridge-win/WorkbookAnchor.cs)、[注册与释放](excel/bridge-win/AnchorRegistration.cs) | PowerPoint 的进程复用、对象身份和关闭行为。不要直接套用 Excel 窗口类名 |
-| 多引用与执行 | [引用卡片](excel/src/components/ReferenceTray.tsx)、[对象刷新](excel/bridge-win/LiveReferences.cs)、[批处理](excel/bridge-win/AdvancedBatch.cs) | 页重排、组合项路径、系列身份、引用用途与样式采样 |
+| 多引用与执行 | [引用卡片](excel/src/components/ReferenceTray.tsx)、[对象刷新](excel/bridge-win/LiveReferences.cs)、[批处理](excel/bridge-win/Core/AdvancedBatch.cs) | 页重排、组合项路径、系列身份、引用用途与样式采样 |
 | 运行时和权限 | [会话](excel/src-tauri/src/chat.rs)、[工具权限](excel/src-tauri/src/policy.rs)、[本轮批准](excel/src-tauri/src/turn_permission.rs) | 将工具列表和参数风险换成新宿主规则，逐项验证正常与拒绝路径 |
-| 回退与诊断 | [回退](excel/src-tauri/src/rewind.rs)、[执行日志](excel/src-tauri/src/execution_log.rs)、[操作流水](excel/bridge-win/TurnJournal.cs) | 文稿快照、重新固定、演讲者备注脱敏与未完成步骤恢复 |
+| 回退与诊断 | [回退](excel/src-tauri/src/rewind.rs)、[执行日志](excel/src-tauri/src/execution_log.rs)、[操作流水](excel/bridge-win/Core/TurnJournal.cs) | 文稿快照、重新固定、演讲者备注脱敏与未完成步骤恢复 |
 
 ## 每次评审必查
 

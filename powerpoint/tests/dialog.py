@@ -26,7 +26,8 @@ elif req['task']=='delete':
     assert len(call('slide_read',slideId=256)['shapes'])==1
 elif req['task']=='只预览光学左对齐':
     assert req['access']=='read only'
-    assert sys.argv[sys.argv.index('--allowedTools')+1]=='mcp__ppt_live__*'
+    allowed=sys.argv[sys.argv.index('--allowedTools')+1].split(',')
+    assert 'mcp__ppt_live__layout_preview' in allowed and 'mcp__ppt_live__layout_align' not in allowed and all('*' not in t for t in allowed)
     assert sys.argv[sys.argv.index('--permission-mode')+1]=='dontAsk'
     assert '--strict-mcp-config' in sys.argv and sys.argv[sys.argv.index('--tools')+1]==''
     call('powershell_com',True,script='throw 1')
@@ -82,7 +83,8 @@ print(json.dumps({'type':'result','result':'done'}))
     ref=dict(slideId=256,shapes=[dict(id=i) for i in [4,6]])
     a=run('a','chat',prompt='只预览光学左对齐',allow=False,pinned=ref,references=[ref],source='excel_pair',rows=[['title','Y','Z']]+[['Q'+str(i),i,i*2] for i in range(1,11)])
     assert a['undo']==1 and a['tools']==['data_read','layout_preview'] and not events
-    b=run('b','chat',prompt='按刚才的应用',allow=True,pinned=ref,references=[ref,dict(slideId=256,refNo=7,shapes=[dict(id=6)])],rows=[['Month','Units'],['一月',42]])
+    assert run('p','permission_full_tools',enable=True,confirm='ENABLE-FULL-TOOLS')['fullTools']
+    b=run('b','chat',prompt='按刚才的应用',mode='full_tools',fullToolsConfirmed=True,pinned=ref,references=[ref,dict(slideId=256,refNo=7,shapes=[dict(id=6)])],rows=[['Month','Units'],['一月',42]])
     assert b['undo']==2 and not events and 'powershell_com' in b['tools'] and 'layout_align' in b['tools']
     assert len(list(d.rglob('Before-*.pptx')))==1
     status=run('c','status')
@@ -90,7 +92,7 @@ print(json.dumps({'type':'result','result':'done'}))
     assert not list(d.rglob('ppt-live-*.json'))
     assert b['references'][1]['shapes'][0]['x']==55
     assert 'intentional test failure' not in next(d.rglob('operations.jsonl')).read_text()
-    write('bad','chat',prompt='stale',allow=True,references=[dict(refNo=10,slideId=256,shapes=[dict(id=999)])])
+    write('bad','chat',prompt='stale',mode='full_tools',fullToolsConfirmed=True,references=[dict(refNo=10,slideId=256,shapes=[dict(id=999)])])
     while True:
         r=json.loads(proc.stdout.readline())
         if r.get('id')=='bad':
@@ -98,7 +100,7 @@ print(json.dumps({'type':'result','result':'done'}))
             break
     assert len(list(d.rglob('Before-*.pptx')))==1
     import time
-    write('slow','chat',prompt='cancel',allow=True,pinned=ref,references=[ref])
+    write('slow','chat',prompt='cancel',mode='full_tools',fullToolsConfirmed=True,pinned=ref,references=[ref])
     while True:
         r=json.loads(proc.stdout.readline())
         if r.get('event')=='progress' and r['data'].get('op')=='powershell_com':break
@@ -110,7 +112,7 @@ print(json.dumps({'type':'result','result':'done'}))
         if r.get('id')=='slow':
             assert not r['ok'] and '停止' in r['error'] and time.monotonic()-start<5,r
             break
-    deleted=run('del','chat',prompt='delete',allow=True,pinned=ref,references=[ref,dict(slideId=256,refNo=7,shapes=[dict(id=6)])])
+    deleted=run('del','chat',prompt='delete',mode='full_tools',fullToolsConfirmed=True,pinned=ref,references=[ref,dict(slideId=256,refNo=7,shapes=[dict(id=6)])])
     assert deleted['tools']==['delete_selected','slide_read'] and deleted['references'][1]['missing']
     assert not list(d.rglob('ppt-live-*.json'))
     proc.stdin.close();assert proc.wait(timeout=5)==0

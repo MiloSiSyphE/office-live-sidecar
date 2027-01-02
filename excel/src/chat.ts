@@ -2,7 +2,7 @@ import { tr, systemText } from './i18n'
 import type { TaskMode } from './references'
 import type { Status } from './selection'
 import type { Report as ImportReport } from './components/WorkbookImport'
-import { batchPreview, dashboardImpact, progressKind, readBatch, readDashboard, readPlan, type DashboardResult, type BatchResult, type Plan, type ProgressKind } from './task-progress'
+import { batchPreview, briefToolError, chartLookupError, dashboardImpact, progressKind, readBatch, readDashboard, readPlan, readVerification, verificationHeaderError, verificationNotice, type DashboardResult, type BatchResult, type Plan, type ProgressKind } from './task-progress'
 type Json = Record<string, unknown>
 const obj = (v: unknown): Json => v && typeof v === 'object' ? v as Json : {}
 const str = (v: unknown) => typeof v === 'string' ? v : ''
@@ -23,6 +23,8 @@ export interface Tool {
   plan?:Plan
   batch?:BatchResult
   dashboard?:DashboardResult
+  verify?:VerifyTarget
+  check?:ReturnType<typeof readVerification>
   id:string
   label:string
   labelEn?:string
@@ -37,6 +39,7 @@ export interface Turn {
   requested:TaskMode
   prompt:string
   cited?:string
+  targets?:string
   text:string
   partial:string
   tools:Tool[]
@@ -219,16 +222,49 @@ export function describePermission(permission:Permission) {
 // retaining cell contents, raw tool input or rebuilding a conversation.
 export const displayLabel=(t:Tool)=>tr(t.label,t.labelEn??t.label)
 export const displayScope=(t:Tool)=>tr(t.scope,t.scopeEn??t.scope)
+type VerifyTarget = {sheet:string; range:string; chartSheet:string; chartName:string; series:string[]; formulas:string[]}
+function verifyTarget(input:Json):VerifyTarget|undefined {
+  const normalize=(v:unknown)=>str(v).toLowerCase()
+  const sheet=normalize(input.sheet),range=normalize(input.range).replaceAll('$','')
+  const chartName=normalize(input.chart_name)
+  if (!sheet || !range) return
+  const chartSheet=chartName ? normalize(input.chart_sheet)||sheet : ''
+  const names=(v:unknown)=>Array.isArray(v)?v.map(normalize).filter(Boolean):[]
+  return {sheet,range,chartSheet,chartName,series:names(input.expected_series),formulas:names(input.formula_columns)}
+}
+
+function resolvesVerification(previous:Tool, later:Tool) {
+  const a=previous.verify,b=later.verify
+  if (!a || !b || later.state!=='done' || !later.check?.ok || a.sheet!==b.sheet || a.chartSheet!==b.chartSheet) return false
+  const lookupFailure=previous.check?.chartLookupOnly ?? chartLookupError.test(previous.error ?? '')
+  if (lookupFailure) {
+    // A lookup failure never established a chart identity. A corrected name
+    // still needs a verified chart and the same source scope.
+    if (!a.chartName || !b.chartName || a.range!==b.range || !later.check.chartVerified) return false
+  } else {
+    const headerFailure=previous.check?.headerOnly ?? verificationHeaderError.test(previous.error ?? '')
+    if (a.chartName!==b.chartName || a.range!==b.range && !headerFailure) return false
+  }
+  const sameSeries=a.series.length===b.series.length && a.series.every((name,i)=>name===b.series[i])
+  return (!a.series.length || sameSeries && later.check.chartVerified) && a.formulas.every(col=>b.formulas.includes(col))
+}
+
+export function reviewIssues(tools:Tool[]) {
+  return tools.filter((tool,i)=>(tool.state==='failed' || tool.state==='unknown') &&
+    (tool.kind!=='verify_report' || !tools.slice(i+1).some(later=>resolvesVerification(tool,later))))
+}
+
 function putTool(tools:Tool[], block:Json) {
   const id = str(block.id)
   const name = str(block.name)
   if (!id || !name) return tools
   const input = obj(block.input)
   const kind=progressKind(name)
+  const verify=kind==='verify_report' ? verifyTarget(input) : undefined
   const [scope,scopeEn] = operationScope(input,true), [label,labelEn] = operationLabel(name,input)
   const old = tools.find(t => t.id === id)
-  if (old) return Object.keys(input).length ? tools.map(t => t.id === id ? { ...t,scope,scopeEn,label,labelEn,kind } : t) : tools
-  return [...tools, { id, label,labelEn, scope,scopeEn, kind, state:'running' as const }]
+  if (old) return Object.keys(input).length ? tools.map(t => t.id === id ? { ...t,scope,scopeEn,label,labelEn,kind,verify } : t) : tools
+  return [...tools, { id, label,labelEn, scope,scopeEn, kind, verify, state:'running' as const }]
 }
 
 // Collapse adjacent confirmations of the same operation; failed, incomplete
@@ -242,8 +278,29 @@ export function groupTools(tools:Tool[]) {
   }
   return groups
 }
+// Keep only the matching diagnostic phrase. CLI text may include credentials,
+// paths, account identifiers or prompt contents on the same line.
+export function cliConnectionIssue(value:string) {
+  const missing=/(未找到本机 Claude Code|Claude Code (?:CLI )?(?:not found|is unavailable)|command not found: claude)/i.exec(value)
+  const login=/(Not logged in(?: [·–—-] Please run \/login)?|Please run \/login|\bunauthorized\b|\bauthentication (?:failed|error|required)\b|invalid API key|API Error: 401|登录已失效)/i.exec(value)
+  if (missing) return {detail:missing[0], short:tr('未安装','CLI unavailable'),
+    message:tr('找不到 Claude Code。请先安装，在终端运行 claude --version 确认安装成功，然后点「重新连接」。',
+      'Claude Code could not be found. Install it, run claude --version in a terminal, then choose Reconnect.')}
+  if (login) return {detail:login[0],short:tr('需要登录','Sign-in required'),
+    message:tr('Claude Code 需要登录。请在终端运行 claude，输入 /login 完成登录，然后点「重新连接」。',
+      'Claude Code needs you to sign in. Run claude in a terminal, enter /login, then choose Reconnect.')}
+}
+
+export function resultError(packet:Json) {
+  return str(packet.result) || (Array.isArray(packet.errors) ? packet.errors.map(str).join('\n') : '')
+}
+
 // Apply only to local status/error fields, never to a prompt or an answer.
 export function chatNotice(value:string) {
+  const verification=verificationNotice(value)
+  if (verification) return verification
+  const cli=cliConnectionIssue(value)
+  if (cli) return cli.message
   switch(value){
     case '对话已中断，请先核对工作簿的实际状态。':return tr(value,'Chat interrupted. Check the workbook before continuing.')
     case 'Claude Code 未完成本次请求。':return tr(value,'Claude Code did not complete this request.')
@@ -315,7 +372,7 @@ export function updateTurn(turn:Turn, packet:Json, stopping=false):Turn {
     let tools = turn.tools
     for (const b of items(obj(packet.message).content)) {
       if (b.type !== 'tool_result') continue
-      const error = b.is_error ? (str(b.content) || str(items(b.content)[0]?.text)).slice(0,300) : undefined
+      const error = b.is_error ? briefToolError(str(b.content) || str(items(b.content)[0]?.text)) : undefined
       tools = tools.map(t=>{
         if (t.id!==b.tool_use_id) return t
         const plan=t.kind==='plan_task' && !b.is_error ? readPlan(b.content) : undefined
@@ -324,20 +381,24 @@ export function updateTurn(turn:Turn, packet:Json, stopping=false):Turn {
         const dashboard=board && !b.is_error?readDashboard(b.content,t.kind==='build_live_dashboard'):undefined
         const detail=t.kind==='vba_list_modules' && error?.includes('0x800A03EC')
           ? 'VBA 工程不可访问。未修改信任设置，无法据此判断是否存在宏。'+error : error
-        return {...t,state:b.is_error || batch?.ok===false || dashboard?.ok===false ? 'failed' : board && !dashboard?'unknown':'done',plan,batch,dashboard,
-          error:batch ? undefined : detail}
+        const verify=t.kind==='verify_report'
+        const check=verify && !b.is_error ? readVerification(b.content) : undefined
+        return {...t,state:b.is_error || batch?.ok===false || dashboard?.ok===false || check?.ok===false ? 'failed' :
+          (board && !dashboard || verify && !check)?'unknown':'done',plan,batch,dashboard,check,
+          error:batch ? undefined : check?.error || detail}
       })
     }
     return { ...turn,tools }
   }
   if (packet.type === 'result') {
     const failed = !!packet.is_error || !!str(packet.subtype) && packet.subtype !== 'success'
-    const detail = str(packet.result) || (Array.isArray(packet.errors) ? packet.errors.map(str).join('\n') : '')
-    const text = append(turn.text,turn.partial)
+    const detail = resultError(packet)
+    const issue=failed && cliConnectionIssue(detail)
+    const text = issue ? '' : append(turn.text,turn.partial)
     return {
       ...turn, text:failed || stopping ? text : append(text,detail), partial:'', tools:finishTools(turn.tools),
       state:stopping ? 'stopped' : failed ? 'error' : 'done',
-      error:failed && !stopping ? detail || 'Claude Code 未完成本次请求。' : undefined,
+      error:failed && !stopping ? (issue ? issue.detail : detail) || 'Claude Code 未完成本次请求。' : undefined,
     }
   }
   return turn

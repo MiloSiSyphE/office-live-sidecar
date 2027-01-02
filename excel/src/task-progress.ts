@@ -14,13 +14,14 @@ export type Plan={
 }
 type Step={target:string;action:string;status:'succeeded'|'failed'|'unexecuted';detail:string}
 export type BatchResult={steps:Step[];token:string;audit:string;ok:boolean}
-export type ProgressKind='build_live_dashboard'|'polish_dashboard'|'plan_task'|'advanced_batch'|'vba_list_modules'
+export type ProgressKind='build_live_dashboard'|'polish_dashboard'|'plan_task'|'advanced_batch'|'vba_list_modules'|'verify_report'
 export function progressKind(tool:string):ProgressKind|undefined {
   switch(tool) {
     case 'mcp__excel-live__build_live_dashboard':return 'build_live_dashboard'
     case 'mcp__excel-live__polish_dashboard':return 'polish_dashboard'
     case 'mcp__excel-live__plan_task':return 'plan_task'
     case 'mcp__excel-live__advanced_batch':return 'advanced_batch'
+    case 'mcp__excel-live__verify_report':return 'verify_report'
     case 'mcp__excel-live__vba_list_modules':return 'vba_list_modules'
     default:return undefined
   }
@@ -36,6 +37,75 @@ function payload(content:unknown):Json {
     try { return asObject(JSON.parse(raw)) } catch { continue }
   }
   return {}
+}
+export const verificationHeaderError = /(?:Expected one matching value-column header for (.+?), found (\d+)\.|在数据区域的表头中找到了 (\d+) 个「(.+?)」，需要恰好一个。)/
+export const chartLookupError = /^(?:Error: )?Expected one drawing named ([\s\S]+?), found (\d+)\.(?: Check list_charts and assign a unique name\.)?$/
+
+export function briefToolError(value:string) {
+  if (value.length<=300) return value
+  const chart=chartLookupError.exec(value)
+  if (chart) return `Expected one drawing named ${chart[1]!.slice(0,200)}…, found ${chart[2]}.`
+  return value.slice(0,300)
+}
+
+export function readVerification(content:unknown) {
+  const data=payload(content)
+  if (typeof data.ok!=='boolean') return
+  const errors=strings(data.errors)
+  return {ok:data.ok,chartVerified:data.chartVerified===true,error:errors[0] && briefToolError(errors[0]),
+    headerOnly:errors.length>0 && errors.every(error=>verificationHeaderError.test(error)),
+    chartLookupOnly:errors.length>0 && errors.every(error=>chartLookupError.test(error))}
+}
+
+export function verificationNotice(value:string) {
+  const chart=chartLookupError.exec(value)
+  if (chart) {
+    const [,name,count]=chart
+    return count==='0' ? tr(`未找到名为「${name}」的图表（找到 0 个）。请核对图表名称。`,
+      `No chart named “${name}” was found. Check the chart name.`)
+      : tr(`找到 ${count} 个名为「${name}」的绘图对象。请给目标图表使用唯一名称后重试。`,
+        `Found ${count} drawing objects named “${name}”. Give the target chart a unique name and try again.`)
+  }
+  const header=verificationHeaderError.exec(value)
+  if (header) {
+    const name=header[1] ?? header[4], count=Number(header[2] ?? header[3])
+    return count===0 ? tr(`找不到列名「${name}」。请检查所选范围是否包含表头，以及列名是否一致。`,
+      `Column “${name}” was not found. Check that the range includes the header row and that the name matches.`)
+      : tr(`列名「${name}」出现了 ${count} 次。请使用唯一的列名后重新核对。`,
+        `Column “${name}” appears ${count} times. Use a unique column name and verify again.`)
+  }
+  const message=value.replace(/^Error: /,'')
+  const seriesCount=/^Expected (\d+) chart series, found (\d+)\.$/.exec(message)
+  if (seriesCount) return tr(`图表应有 ${seriesCount[1]} 个系列，实际有 ${seriesCount[2]} 个。请核对图表系列。`,
+    `The chart has ${seriesCount[2]} series. Expected ${seriesCount[1]}. Check which series the chart uses.`)
+  const points=/^Series (\d+) has an unexpected point count\. Check filters or hidden rows\.$/.exec(message)
+  if (points) return tr(`第 ${points[1]} 个系列的数据点数量不符。请检查筛选或隐藏行。`,message)
+  const source=/^Series (\d+) does not match the expected header, categories and source column ([A-Z]+)\.$/.exec(message)
+  if (source) return tr(`第 ${source[1]} 个系列的表头、类别或源数据与 ${source[2]} 列的预期不符。请核对图表引用的数据。`,
+    `Series ${source[1]} does not use the expected header, categories or values from column ${source[2]}. Check the chart's data references.`)
+  const formulas=/^([A-Z]+\d+:[A-Z]+\d+) contains blank or hard-coded cells\. Expected formulas in every row\.$/.exec(message)
+  if (formulas) return tr(`${formulas[1]} 中有空白或手动输入的单元格。请检查每一行是否都有公式。`,
+    `Some cells in ${formulas[1]} are blank or contain values. Check that every row has a formula.`)
+  const broken=/^([A-Z]+\d+) broken formula reference$/.exec(message)
+  if (broken) return tr(`${broken[1]} 的公式引用已失效。请检查公式引用的单元格。`,
+    `The formula in ${broken[1]} contains a broken reference. Check which cells it refers to.`)
+  if (/^Unexpected object returned for .+\.$/.test(message)) return tr('Excel 返回了其他对象。请核对工作表和对象名称后重试。',
+    'Excel returned a different object. Check the worksheet and object name and try again.')
+  if (/^Expected one A1 cell, received .+\.$/.test(message)) return tr('单元格地址无效。请使用 A1 格式。',
+    'The cell address is invalid. Use A1 notation.')
+  switch (message) {
+    case 'Choose unique series names.':return tr('每个系列需要使用不同的名称。',message)
+    case 'Limit report checks to 500 cells.':return tr('每次最多核对 500 个单元格。请缩小核对范围。','Verify up to 500 cells at a time. Select a smaller range.')
+    case 'Supply chart_name to verify a chart.':return tr('请指定要核对的图表名称。','Specify the name of the chart to verify.')
+    case 'Supply headers and data rows for formula_columns.':return tr('请把表头和至少一行数据包含在公式核对范围内。','Include the header and at least one data row when checking formulas.')
+    case 'Use a header, a category column and 1 to 255 series with 1 to 32000 rows.':return tr('图表数据需包含表头、类别列、1 至 255 个系列和 1 至 32000 行数据。',message)
+    case 'Not enough value columns in source_range.':return tr('所选数据范围内的数值列不足。请检查范围和要核对的系列。','The source range has too few value columns. Check the range and selected series.')
+    case 'Expected a single A1 rectangle.':return tr('请使用一个连续的 A1 区域，如 A1:E13。','Use a single contiguous A1 range, such as A1:E13.')
+    case 'Expected top-left:bottom-right.':return tr('请按左上角到右下角的顺序填写区域地址。','Enter the range from the top-left cell to the bottom-right cell.')
+    case "Range exceeds Excel limits. (Parameter 'Cell')":return tr('核对范围超出了 Excel 的行列限制。请检查区域地址。','The range exceeds Excel’s row or column limits. Check the range address.')
+    case 'Excel returned fewer cells than expected.':return tr('Excel 返回的单元格比预期少。请检查核对范围后重试。','Excel returned fewer cells than expected. Check the range and try again.')
+    case 'Excel calculation is pending. Recheck after calculation finishes.':return tr('Excel 还在计算。请等计算完成后重新核对。',message)
+  }
 }
 export function readPlan(content:unknown):Plan|undefined {
   const result=payload(content)

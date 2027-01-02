@@ -66,7 +66,8 @@ namespace SidecarQa {
 }
 function Test-OwnedQaPath([string]$Path,[string]$OwnedRoot) {
     if (-not [IO.Path]::IsPathRooted($Path)) { return $false }
-    $rootPath=[IO.Path]::GetFullPath($OwnedRoot).TrimEnd('\') + '\'
+    $separator=[IO.Path]::DirectorySeparatorChar
+    $rootPath=[IO.Path]::GetFullPath($OwnedRoot).TrimEnd($separator) + $separator
     return [IO.Path]::GetFullPath($Path).StartsWith($rootPath,[StringComparison]::OrdinalIgnoreCase)
 }
 function Complete-QaCleanup($Process,[string]$OwnedRoot,$ControlDocument,[string]$ControlPath) {
@@ -83,10 +84,12 @@ function Complete-QaCleanup($Process,[string]$OwnedRoot,$ControlDocument,[string
         } catch { Write-Warning 'Could not close the run-owned control presentation.';return $false }
     }
     try {$app=Get-RunningPowerPoint} catch {return $true}
-    # The bridge closes exact references first. This fallback is limited to
-    # fully qualified paths under this run's uniquely created empty root.
-    for($index=$app.Presentations.Count;$index -ge 1;$index--){
-        $item=$app.Presentations.Item($index)
+    Close-QaPresentations $app $OwnedRoot
+}
+function Close-QaPresentations($App,[string]$OwnedRoot) {
+    # Only files under this test run's private root can be saved and closed.
+    for($index=$App.Presentations.Count;$index -ge 1;$index--){
+        $item=$App.Presentations.Item($index)
         if(Test-OwnedQaPath $item.FullName $OwnedRoot){
             try {
                 if($item.Saved -ne -1){ $item.Save() }
@@ -94,8 +97,8 @@ function Complete-QaCleanup($Process,[string]$OwnedRoot,$ControlDocument,[string
             } catch {Write-Warning 'A run-owned presentation could not close.';return $false}
         }
     }
-    for($index=1;$index -le $app.Presentations.Count;$index++){
-        if(Test-OwnedQaPath ($app.Presentations.Item($index).FullName) $OwnedRoot){return $false}
+    for($index=1;$index -le $App.Presentations.Count;$index++){
+        if(Test-OwnedQaPath ($App.Presentations.Item($index).FullName) $OwnedRoot){return $false}
     }
     return $true
 }

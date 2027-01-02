@@ -124,7 +124,7 @@ test('全站','全部','W09','W08','净成交额',0.1)
 eq(cell('E6'),22748.31,'restored after refunds')
 eq(cell('I9'),'预警','alert restored')
 assert.equal(runs,82)
-console.log(JSON.stringify({engine:'HyperFormula 3.1.0',formulaSource:'bridge-win/DashboardPlan.cs',runs,checks,empty,
+console.log(JSON.stringify({engine:'HyperFormula 3.1.0',formulaSource:'bridge-win/Core/DashboardPlan.cs',runs,checks,empty,
  dashboard:count(plan.Board),helper:count(plan.Calc),elapsedMs:Math.round(performance.now()-start),
  w09Net:cell('E6'),w09RefundRate:cell('I6'),delta:cell('E8'),ukWatchOrders:26,desktopExcel:false},null,2))
 engine.destroy()

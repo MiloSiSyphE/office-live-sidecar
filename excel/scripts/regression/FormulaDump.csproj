@@ -4,7 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../bridge-win/Cells.cs" />
-    <Compile Include="../../bridge-win/DashboardPlan.cs" />
+    <Compile Include="../../bridge-win/Core/Cells.cs" />
+    <Compile Include="../../bridge-win/Core/DashboardPlan.cs" />
   </ItemGroup>
 </Project>

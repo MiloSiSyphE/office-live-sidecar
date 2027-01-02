@@ -83,7 +83,7 @@ export function Sheet({title,close,children,action,busy=false}:{title:string;act
   )
 }
 
-export function Tasks({name,close,choose,context,preferences}:{preferences?:ExcelPreferences;name:Panel;close:()=>void;choose:(text:string,context?:ExcelSelection)=>void;context:ExcelSelection|null}) {
+export function Tasks({name,close,choose,context,preferences,openVba}:{preferences?:ExcelPreferences;name:Panel;close:()=>void;choose:(text:string,context?:ExcelSelection)=>void;context:ExcelSelection|null;openVba:()=>void}) {
   const formatting = name==='格式'
   const options = formatting ? (preferences ? formatTasks(context,preferences) : []) : presets()[name]
   const chart = context?.object && ['chart','chartSheet','pivotChart'].includes(context.object.kind)
@@ -113,6 +113,7 @@ export function Tasks({name,close,choose,context,preferences}:{preferences?:Exce
           </button>
         ))}
       </div>
+      {name === 'Excel 操作' && <button className="vba-action" type="button" onClick={openVba}>{tr('VBA 宏','VBA macros')}<ChevronRight size={14}/></button>}
       {name === 'VBA 宏' && <p className="vba-note">{tr('模块检查可能向 Claude 发送源码。写入或运行前，请先备份工作簿并确认宏的来源。','Inspecting modules may send source code to Claude. Back up the workbook and verify the source of any macro before writing or running it.')}</p>}
     </Sheet>
   )
@@ -156,7 +157,7 @@ export function Approval({permission,reply,stop,targets}:ApprovalProps) {
     <section className="approval clarification" aria-label={tr('确认修改范围','Confirm edit scope')}>
       <div className="approval-body">
         <strong>{tr('确认本轮修改范围','Confirm edits for this turn')}</strong>
-        <p>{tr('写入已暂停。追加只对本轮生效，后续对话仍沿用原来的固定引用。','Writes are paused. Added targets apply only to this turn. Your pinned references will stay the same.')}</p>
+        <p>{tr('写入已暂停。确认后，追加的目标只在本轮生效。','Writes are paused. Confirm to include the added targets in this turn.')}</p>
         {targets && <p className="scope-targets">{tr('已指定的目标\u3000','Current targets · ')}{targets}</p>}
         <p className="scope-question">{tr(clarify.question,clarify.question.replace(/^确认追加修改范围/,'Include these targets? '))}</p>
         {clarify.options.map((option,i)=><button type="button" key={i} className="scope-option"

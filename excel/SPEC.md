@@ -1,11 +1,21 @@
 # 📋 Coding Agent 开发指令书：Excel CC Sidecar (Tauri v2 + Windows COM)
 
+## 0. 架构修订（当前实现，优先于下文历史设计）
+
+下文是最初的设计指令书，其中的 ConPTY、`tauri-plugin-pty` 与 `@xterm/xterm` 方案已经停用并从代码中移除。当前对话通过 Claude Code 的 stream-json stdio 会话运行，审批由宿主经 `--permission-prompt-tool stdio` 处理。
+
+1. **核心与样例解耦。** `turn_permission.rs` 的范围预检不再写死看板样例单元格，而是从写入工具的入参通用提取单元格或范围（A1 键、`range`、`start_cell`、`dest_range` 等，含数组一层），并要求被 `plan_task.write_targets` 覆盖。`chat.rs` 拆为通用核心 `CORE_PROMPT` 与可选场景 `scenario.rs`（随包看板样例和 `excel-dashboard-polish` 技能），由 `prompt(&[Scenario])` 组合，默认仍加载随包场景，`prompt(&[])` 只含通用规则。
+2. **COM-free 边界。** `bridge-win/Core/` 只放不依赖 COM 的纯逻辑：范围校验、计划解析与声明目标、批次规约、工具目录与参数校验、绑定令牌、回执脱敏等。COM 相关代码留在 `bridge-win/` 根目录（`ExcelComClient`、`Com`、`WorkbookAnchor` 及其 `*.Com.cs` 部分）。需要 COM 的少量环节通过 `partial` 方法挂接，缺实现是编译错误。`scripts/com-boundary.py` 逐文件扫描 Core，发现 COM 引用或反向依赖即失败，`--self-test` 用变异证明扫描器有效。
+3. **单长驻 STA Host 与命名管道。** `ExcelComBridge.exe --host --pipe <name>` 由一个长驻 STA 线程串行执行全部 MCP 调用，通道是仅限当前用户（CurrentUserOnly）的命名管道。`--mcp --pipe <name>` 是不含 COM 的薄中继，每条请求携带 bindingId。主机在请求到达时以及在 STA 上执行前各校验一次，过期或被撤销的 bindingId 不会被派发。主机 stdin 关闭即退出，stdin 还接受 `{"op":"bind"|"invalidate"}`。不带 `--pipe` 的 `--mcp` 路径保持不变。Rust 侧 `bridge_manager.rs` 托管主机并把它纳入既有 Job Object，等待 `host_ready` 成功才让 Claude 的 MCP 配置使用管道，否则回退到 `--mcp`。回退（rewind）产生的会话目前仍使用 `--mcp`。
+
+---
+
 ## 1. 项目目标与核心架构
 
 构建一个面向 Windows 平台的原生 **Excel CC Sidecar 桌面应用**，实现以下四大核心体验：
 
 1. **原生侧边栏吸附**：自动追踪系统当前活跃的 `Microsoft Excel` 窗口位置与大小，毫秒级紧贴其右侧边缘（支持一键将 Excel 缩放至屏幕左侧 68%，Sidecar 占据右侧 32%）。
-2. **反向选区实时感知**：通过 Excel 原生 COM 事件（`SheetSelectionChange`），当用户在 Excel 中框选单元格或移动光标时，Sidecar 顶部胶囊栏零延迟显示当前选区（如 `@Sheet1!B2:D10`），点击或按快捷键即可注入提问。
+2. **反向选区实时感知**：通过只读探针感知 Excel 选区。用户结束框选或移动光标后，Sidecar 顶部胶囊栏显示当前选区（如 `@Sheet1!B2:D10`），点击或按快捷键即可注入提问。
 3. **调用用户本地 Agent**：通过 Tauri 伪终端（ConPTY）在侧边栏内嵌运行用户本机已安装的 `claude`（Claude Code CLI），无缝继承用户本地登录态、环境变量与权限。
 4. **所见即所得微异步操作**：内置轻量级 C# COM Bridge，同时充当 **MCP Server** 供 Claude Code 调用，直接读写内存中打开的 Excel 实例（无需关闭文件，支持分步微异步写入公式、值、样式、工作簿解析诊断、从数据重构报表以及 VBA 宏管理）。
 
@@ -41,7 +51,7 @@ excel-cc-sidecar/
     ├── ExcelComBridge.csproj            # 配置 PublishSingleFile=true / SelfContained=true
     ├── Program.cs                       # 双模式入口: `--watch` (选区监听模式) & `--mcp` (MCP Stdio Server模式)
     ├── ExcelComClient.cs                # 挂载 Active Excel COM 实例，处理读写/公式/解析/诊断/VBA操作
-    ├── SelectionWatcher.cs              # 订阅 Application.SheetSelectionChange 事件，通过 stdout 输出 JSON 事件
+    ├── SelectionWatcher.cs              # 自适应只读探测选区，通过 stdout 输出 JSON 事件
     └── McpStdioServer.cs                # 实现标准 MCP JSON-RPC 2.0 协议 (stdio)，暴露全部 Excel 实时工具
 ```
 
@@ -54,8 +64,9 @@ excel-cc-sidecar/
 
 1. **模式一：`excel-com-bridge.exe --watch`（由 Tauri 主进程启动）**
    * 启动专属 STA（Single-Threaded Apartment）线程，循环检测并绑定当前运行的 Excel 实例（兼容多窗口及重连）。
-   * 订阅 `Application.SheetSelectionChange` 与 `WindowActivate` 事件。
-   * 每当选区变更，向 `stdout` 输出单行 JSON（防抖 100ms）：
+   * 采用零 COM Sink 架构。通过 `Selection` 和 `ActiveChart` 只读探测区域、图表、原生系列和数据点。目标 `XLMAIN` 须可响应且未最小化，鼠标左键已松开，Excel 报告 `Ready`。
+   * 前台或状态刚变化时每 225 ms 探测，后台稳定后每 700 ms 探测。连续两次确认图表焦点后才发布，每次探测释放临时 COM 对象。退出时由原 STA 排空，并回执 ROT 撤销结果。
+   * 选区变更时向 `stdout` 输出单行 JSON：
      ```json
      {"event":"selection_changed","workbook":"Q3报表.xlsx","sheet":"销售明细","address":"B2:E15","rows":14,"cols":4,"preview":[["大区","销售额"],["华东","12000"]]}
      ```

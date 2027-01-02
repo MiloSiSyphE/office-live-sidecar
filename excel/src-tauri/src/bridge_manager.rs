@@ -1,6 +1,7 @@
 //! Only an explicitly attached workbook owns a watcher and a private MCP directory.
 //! No Excel automation, credential handling or user config writes happen here.
 use super::Events;
+mod pipe;
 use serde_json::{json, Value};
 use std::{
     env, fs,
@@ -10,13 +11,11 @@ use std::{
         process::CommandExt,
     },
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, ChildStdin, Command, Stdio},
     sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
-#[cfg(test)]
-use tauri_plugin_pty::CommandBuilder;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::{
     JobObjects::*,
@@ -133,30 +132,168 @@ impl Launch {
         cmd.args(policy.args());
         Ok((cmd, policy))
     }
-    pub fn channel(&self, binding: &super::binding::Binding) -> Result<ChannelPaths, String> {
+    fn channel_paths(&self) -> Result<ChannelPaths, String> {
         let dir = tempfile::Builder::new()
             .prefix("session-")
             .tempdir_in(self._session.path())
             .map_err(err)?
             .keep();
-        let target = dir.join("window.txt");
-        let config = dir.join("mcp.json");
         let turns = dir.join("turns");
         fs::create_dir(&turns).map_err(err)?;
-        let mcp = json!({"mcpServers":{"excel-live":{"type":"stdio","command":self.bridge,"args":["--mcp"],
-            "env":{"EXCEL_SIDECAR_HWND_FILE":target,"EXCEL_SIDECAR_BINDING_ID":binding.binding_id,"EXCEL_SIDECAR_TURNS":turns,"EXCEL_SIDECAR_REQUIRE_PLAN":"1"}}}});
-        fs::write(&config, serde_json::to_vec(&mcp).map_err(err)?).map_err(err)?;
         Ok(ChannelPaths {
-            target,
-            config,
+            target: dir.join("window.txt"),
+            config: dir.join("mcp.json"),
             turns,
         })
+    }
+    fn write_config(
+        &self,
+        paths: &ChannelPaths,
+        binding: &super::binding::Binding,
+        pipe: Option<&str>,
+    ) -> Result<(), String> {
+        let mcp = json!({"mcpServers":{"excel-live":{"type":"stdio","command":self.bridge,
+            "args":pipe::mcp_args(pipe),"env":mcp_env(paths,&binding.binding_id)}}});
+        fs::write(&paths.config, serde_json::to_vec(&mcp).map_err(err)?).map_err(err)
+    }
+    /// The classic channel: Claude launches `--mcp` itself and nothing stays running here.
+    pub fn channel(&self, binding: &super::binding::Binding) -> Result<ChannelPaths, String> {
+        let paths = self.channel_paths()?;
+        self.write_config(&paths, binding, None)?;
+        Ok(paths)
+    }
+    /// Like `channel`, but first tries one long-lived bridge host for this session.
+    /// Its MCP entry is `--mcp --pipe <name>` only once the host reported ready.
+    /// Any failure, including a bridge without `--host`, keeps the classic entry.
+    /// The returned host must live exactly as long as the Claude session (see
+    /// `session_guard`). Dropping it stops it and leaves a dead pipe behind.
+    pub fn hosted_channel(
+        &self,
+        binding: &super::binding::Binding,
+    ) -> Result<(ChannelPaths, Option<Host>), String> {
+        let paths = self.channel_paths()?;
+        let host = match Host::spawn(
+            &self.bridge,
+            &mcp_env(&paths, &binding.binding_id),
+            pipe::READY_TIMEOUT,
+        ) {
+            Ok(host) => {
+                crate::execution_log::record("host.ready", json!({}));
+                Some(host)
+            }
+            Err(e) => {
+                crate::execution_log::failure("host.fallback", &e);
+                None
+            }
+        };
+        self.write_config(&paths, binding, host.as_ref().map(Host::pipe))?;
+        Ok((paths, host))
     }
 }
 pub struct ChannelPaths {
     pub target: PathBuf,
     pub config: PathBuf,
     pub turns: PathBuf,
+}
+
+// The MCP child and the host receive the same variables. Claude fills them into
+// the child from mcp.json and the host gets them directly at spawn.
+fn mcp_env(paths: &ChannelPaths, binding_id: &str) -> Value {
+    json!({"EXCEL_SIDECAR_HWND_FILE":paths.target,"EXCEL_SIDECAR_BINDING_ID":binding_id,"EXCEL_SIDECAR_TURNS":paths.turns,"EXCEL_SIDECAR_REQUIRE_PLAN":"1"})
+}
+
+// One long-lived `ExcelComBridge.exe --host --pipe <name>` per Claude session.
+// It is our own child in its own Job Object, never the user's Excel. It owns
+// the CurrentUserOnly pipe and exits when its stdin closes. The Job is the
+// backstop if this process dies first.
+pub struct Host {
+    pipe: String,
+    stdin: Option<ChildStdin>,
+    child: Child,
+    // Dropped last: closing the Job kills whatever a stalled shutdown left.
+    _guard: ProcessGuard,
+}
+impl Host {
+    fn spawn(bridge: &Path, env: &Value, ready_timeout: Duration) -> Result<Self, String> {
+        let pipe = pipe::pipe_name();
+        let mut command = Command::new(bridge);
+        command.args(["--host", "--pipe", &pipe]);
+        for (name, value) in env.as_object().into_iter().flatten() {
+            if let Some(value) = value.as_str() {
+                command.env(name, value);
+            }
+        }
+        let mut child = command
+            .creation_flags(CREATE_NO_WINDOW.0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(err)?;
+        let guard = match process_guard(child.id()) {
+            Ok(guard) => guard,
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(e);
+            }
+        };
+        let stdout = child.stdout.take();
+        let mut host = Self {
+            pipe,
+            stdin: child.stdin.take(),
+            child,
+            _guard: guard,
+        };
+        let ready = match stdout {
+            Some(stdout) => pipe::await_ready(stdout, &host.pipe, ready_timeout),
+            None => Err("Bridge host stdout unavailable".into()),
+        };
+        if let Err(e) = ready {
+            host.shutdown(Duration::ZERO);
+            return Err(e);
+        }
+        Ok(host)
+    }
+    pub fn pipe(&self) -> &str {
+        &self.pipe
+    }
+    // Closing stdin asks the host to leave. A host that ignores it is killed.
+    // Returns whether it exited by itself.
+    fn shutdown(&mut self, grace: Duration) -> bool {
+        drop(self.stdin.take());
+        let start = Instant::now();
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(_)) => return true,
+                Ok(None) if start.elapsed() < grace => thread::sleep(Duration::from_millis(30)),
+                _ => break,
+            }
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        false
+    }
+}
+impl Drop for Host {
+    fn drop(&mut self) {
+        self.shutdown(Duration::from_millis(1500));
+    }
+}
+
+// What a chat session owns besides its pipes: Claude's Job first, so the MCP
+// relay is gone, then the host it talked to.
+pub struct SessionGuard {
+    _claude: ProcessGuard,
+    _host: Option<Host>,
+}
+pub fn session_guard(host: Option<Host>) -> impl FnOnce(u32) -> Result<SessionGuard, String> {
+    move |pid| {
+        Ok(SessionGuard {
+            _claude: process_guard(pid)?,
+            _host: host,
+        })
+    }
 }
 
 // Resolve the npm shim to its underlying native executable or JS entrypoint.
@@ -342,6 +479,11 @@ mod tests {
         let m: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
         let server = &m["mcpServers"]["excel-live"];
         assert_eq!(server["command"], json!(launch.bridge));
+        // The classic channel never starts a host and never mentions a pipe.
+        assert_eq!(server["args"], json!(["--mcp"]));
+        assert_eq!(server["type"], "stdio");
+        assert_eq!(server["env"]["EXCEL_SIDECAR_REQUIRE_PLAN"], "1");
+        assert_eq!(server["env"]["EXCEL_SIDECAR_HWND_FILE"], json!(one.target));
         assert_eq!(server["env"]["EXCEL_SIDECAR_BINDING_ID"], b.binding_id);
         assert_eq!(server["env"]["EXCEL_SIDECAR_TURNS"], json!(one.turns));
         assert_eq!(launch.workflow, "a\nb");
@@ -364,44 +506,114 @@ mod tests {
         fs::write(path.join("claude.exe"), []).unwrap();
         assert_eq!(find_claude(&dirs), Some((path.join("claude.exe"), None)));
     }
-}
 
-#[cfg(test)]
-#[test]
-fn conpty_round_trip_and_process_exit() {
-    // Exercise the actual Windows pseudo console and our Tauri output channel
-    // without using the developer's Claude account, quota or workbooks.
-    use tauri::ipc::{Channel, InvokeResponseBody};
-    use tauri_plugin_pty::Terminal;
-    let exe = PathBuf::from(env::var_os("SystemRoot").unwrap()).join("System32/cmd.exe");
-    let mut cmd = CommandBuilder::new(exe);
-    cmd.args(["/D", "/Q"]);
-    cmd.env("EXCEL_LIVE_TEST", "PTY_READY");
-    let (tx, rx) = mpsc::channel();
-    let output = Channel::new(move |msg| {
-        if let InvokeResponseBody::Json(text) = msg {
-            let _ = tx.send(serde_json::from_str::<Value>(&text).unwrap());
-        }
-        Ok(())
-    });
-    let terminal = Terminal::default();
-    let id = terminal.spawn(cmd, 80, 24, output, process_guard).unwrap();
-    terminal.resize(id, 88, 32).unwrap();
-    terminal
-        .write(id, "echo SIDECAR_%EXCEL_LIVE_TEST%\rexit /b 0\r".into())
-        .unwrap();
-    let mut stream = Vec::<u8>::new();
-    let deadline = Instant::now() + Duration::from_secs(15);
-    loop {
-        let packet = rx
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .expect("ConPTY timeout");
-        if packet["event"] == "exit" {
-            assert_eq!(packet["code"], 0);
-            break;
-        }
-        stream.extend(serde_json::from_value::<Vec<u8>>(packet["data"].clone()).unwrap());
+    fn binding() -> crate::binding::Binding {
+        crate::binding::Binding::from_report(&json!({"event":"anchored","bindingId":"a".repeat(32),"workbookId":"b".repeat(64),"targetHwnd":"25","excelPid":3,"name":"A.xlsx","path":"C:/A.xlsx"}),None).unwrap()
     }
-    assert!(String::from_utf8_lossy(&stream).contains("SIDECAR_PTY_READY"));
-    assert!(terminal.write(id, "X".into()).is_err());
+    fn launch_in(root: &Path) -> Launch {
+        fs::create_dir_all(root.join("resources")).unwrap();
+        fs::write(root.join("excel-com-bridge.exe"), []).unwrap();
+        fs::write(root.join("resources/AGENT_WORKFLOW_SPEC.md"), "w").unwrap();
+        Launch::new(root, root.join("profile")).unwrap()
+    }
+    // A stand-in for `ExcelComBridge.exe --host --pipe <name>`. %3 is the name.
+    fn fake_host(dir: &Path, name: &str, lines: &[&str]) -> PathBuf {
+        let path = dir.join(name);
+        fs::write(&path, lines.join("\r\n")).unwrap();
+        path
+    }
+    fn server(config: &Path) -> Value {
+        let m: Value = serde_json::from_slice(&fs::read(config).unwrap()).unwrap();
+        m["mcpServers"]["excel-live"].clone()
+    }
+
+    #[test]
+    fn pipe_entry_differs_from_the_classic_one_only_in_its_args() {
+        let root = tempfile::tempdir().unwrap();
+        let launch = launch_in(root.path());
+        let b = binding();
+        let classic = launch.channel(&b).unwrap();
+        let hosted = launch.channel_paths().unwrap();
+        launch
+            .write_config(&hosted, &b, Some("excel-live-ab"))
+            .unwrap();
+        let (classic, hosted) = (server(&classic.config), server(&hosted.config));
+        assert_eq!(classic["args"], json!(["--mcp"]));
+        assert_eq!(hosted["args"], json!(["--mcp", "--pipe", "excel-live-ab"]));
+        for key in ["command", "type"] {
+            assert_eq!(classic[key], hosted[key]);
+        }
+        let mut names: Vec<_> = hosted["env"].as_object().unwrap().keys().collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "EXCEL_SIDECAR_BINDING_ID",
+                "EXCEL_SIDECAR_HWND_FILE",
+                "EXCEL_SIDECAR_REQUIRE_PLAN",
+                "EXCEL_SIDECAR_TURNS"
+            ]
+        );
+        assert_eq!(hosted["env"]["EXCEL_SIDECAR_BINDING_ID"], b.binding_id);
+    }
+
+    #[test]
+    fn a_bridge_without_a_working_host_keeps_the_classic_entry() {
+        let root = tempfile::tempdir().unwrap();
+        let mut launch = launch_in(root.path());
+        let b = binding();
+        // First an older bridge that rejects --host at once, then a file that cannot run.
+        launch.bridge = fake_host(root.path(), "old.cmd", &["@exit /b 2"]);
+        let (paths, host) = launch.hosted_channel(&b).unwrap();
+        assert!(host.is_none());
+        assert_eq!(server(&paths.config)["args"], json!(["--mcp"]));
+        launch.bridge = root.path().join("excel-com-bridge.exe");
+        let (paths, host) = launch.hosted_channel(&b).unwrap();
+        assert!(host.is_none());
+        assert_eq!(server(&paths.config)["args"], json!(["--mcp"]));
+    }
+
+    #[test]
+    fn silent_host_is_killed_at_the_deadline() {
+        let root = tempfile::tempdir().unwrap();
+        let script = fake_host(root.path(), "silent.cmd", &["@more >nul"]);
+        let launch = launch_in(root.path());
+        let paths = launch.channel_paths().unwrap();
+        let start = Instant::now();
+        let env = mcp_env(&paths, &binding().binding_id);
+        let result = Host::spawn(&script, &env, Duration::from_millis(400));
+        assert!(result.is_err());
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn host_gets_the_mcp_environment_and_leaves_when_stdin_closes() {
+        let root = tempfile::tempdir().unwrap();
+        let mut launch = launch_in(root.path());
+        let record = root.path().join("seen.txt");
+        launch.bridge = fake_host(
+            root.path(),
+            "host.cmd",
+            &[
+                "@echo off",
+                &format!(
+                    "(echo %1 %2 %EXCEL_SIDECAR_BINDING_ID% %EXCEL_SIDECAR_REQUIRE_PLAN%)>\"{}\"",
+                    record.display()
+                ),
+                "echo {\"event\":\"host_ready\",\"pipe\":\"%~3\"}",
+                "more >nul",
+            ],
+        );
+        let b = binding();
+        let (paths, host) = launch.hosted_channel(&b).unwrap();
+        let mut host = host.expect("fake host reports ready");
+        let args = server(&paths.config)["args"].clone();
+        assert_eq!(args, json!(["--mcp", "--pipe", host.pipe()]));
+        assert_eq!(
+            fs::read_to_string(&record).unwrap().trim(),
+            format!("--host --pipe {} 1", b.binding_id)
+        );
+        // Exits by itself once stdin is closed. Not the kill fallback.
+        assert!(host.shutdown(Duration::from_secs(10)));
+    }
 }

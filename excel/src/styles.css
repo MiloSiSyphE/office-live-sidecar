@@ -9,7 +9,6 @@
   --accent: #365acb;
   --muted: #3c4c66;
   --rule: #dce3ee;
-  --terminal: #15191e;
 }
 html, body, #root { height: 100%; margin: 0; overflow: hidden; }
 main { user-select: none; }
@@ -112,17 +111,8 @@ button:not(:disabled):active { transform: translateY(1px); }
 }
 .preview tr > * + * { border-left: 1px solid var(--rule); }
 .preview tbody tr > * { border-top: 1px solid var(--rule); }
-.terminal-pane { color-scheme: dark; background: var(--terminal); color: #e9edf4; }
-.terminal-heading { background: #1b2127; border-bottom: 1px solid #2b333b; }
-.terminal-heading > svg { color: #a7bdff; }
-.terminal-heading [role="status"] { color: #b4bfce; }
 .status-dot.running { background: #a7bdff; }
 .status-dot.closed { background: #ee9c89; }
-.terminal-heading .tool { color: #c9d2e1; }
-.terminal-heading .tool:enabled:hover { background: #333e45; }
-.terminal-host { margin: 9px 3px 6px 11px; }
-.terminal-host .xterm { height: 100%; }
-.terminal-host .xterm .xterm-viewport { background-color: var(--terminal); }
 .session-message {
   background: #382d26;
   color: #f1d5b7;

@@ -1,7 +1,5 @@
 namespace ExcelLive;
 
-internal sealed record DashboardView(int? Zoom,int? PreviousZoom,bool? FitsWidth,string? VisibleRange);
-
 internal sealed partial class ExcelComClient
 {
     // For the newly created board only. Tie every zoom change to that specific

@@ -76,19 +76,44 @@ function Start-ExcelBridge([string]$Mode, [string]$TurnRoot, [string]$Checkpoint
     return [Diagnostics.Process]::Start($info)
 }
 
-function Stop-ExcelBridge($Child) {
-    if ($null -eq $Child) { return }
+function Stop-ExcelBridge($Child, [switch]$RecordFailure) {
+    try { Stop-BindingProcess $Child }
+    catch {
+        $cleanupErrors.Add($_.Exception.Message)
+        if (!$RecordFailure) { throw }
+    }
+}
+
+function Clear-ExcelFinalizers {
+    [GC]::Collect()
+    [GC]::WaitForPendingFinalizers()
+    [Runtime.InteropServices.Marshal]::CleanupUnusedObjectsInCurrentContext()
+}
+
+function Assert-CleanExcelExit($Owner, [datetime]$Started) {
+    $exited = $Owner.WaitForExit(15000)
     try {
-        if (-not $Child.HasExited) {
-            try { $Child.StandardInput.Close() } catch { Write-Warning $_ }
-            if (-not $Child.WaitForExit(5000)) {
-                $Child.Kill()
-                [void]$Child.WaitForExit(3000)
-                throw 'Bridge failed to release its Excel session on stdin EOF.'
-            }
+        $crashes = @(Get-WinEvent -FilterHashtable @{
+            LogName='Application'; ProviderName='Application Error'; Id=1000; StartTime=$Started
+        } -ErrorAction Stop)
+    } catch {
+        if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw }
+        $crashes = @()
+    }
+    foreach ($record in $crashes) {
+        $fields = @{}
+        $xml = [xml]$record.ToXml()
+        foreach ($node in $xml.SelectNodes('//*[local-name()="EventData"]/*[local-name()="Data"]')) {
+            $fields[$node.GetAttribute('Name')] = $node.InnerText
         }
-        Assert-Smoke ($Child.ExitCode -eq 0) "Bridge exited with $($Child.ExitCode)"
-    } finally { $Child.Dispose() }
+        $pidInEvent = $fields['ProcessId']
+        if ($pidInEvent -match '^0x[0-9a-f]{1,8}$') { $pidInEvent = [Convert]::ToUInt32($pidInEvent,16) }
+        if ($fields['AppName'] -ieq 'EXCEL.EXE' -and "$pidInEvent" -eq [string]$Owner.Id) {
+            throw "Excel PID $($Owner.Id) recorded Application Error 1000 ($($fields['ExceptionCode']) in $($fields['ModuleName']), offset $($fields['FaultingOffset']))."
+        }
+    }
+    if (!$exited) { throw "Excel PID $($Owner.Id) did not exit." }
+    if ($Owner.ExitCode -ne 0) { throw ('Excel PID {0} exited with 0x{1:X8}.' -f $Owner.Id, $Owner.ExitCode) }
 }
 
 function Read-BridgeJson($Child, [int]$TimeoutMs, [string]$Label) {
@@ -166,6 +191,7 @@ function Test-ReportBatches {
         Release-ExcelObject $rates
     }
     [void]$excel.Calculate()
+    $null = Invoke-ExcelTool 'worksheet_view' @{sheet='Report';action='goto';cell='G50'}
     $plot = Invoke-ExcelTool 'create_chart' @{
         source_sheet='Report';source_range='A50:E52';dest_sheet='Report';dest_range='G50:Q69'
         chart_name='NetChart';title='Net';chart_type='line';series_names=@('Net')
@@ -313,7 +339,7 @@ function Wait-ExcelObject([string]$Kind,[string]$Name) {
         if ($message.event -ne 'selection_changed' -or !$message.object) { continue }
         if ($message.object.kind -eq $Kind -and $message.object.name -eq $Name) {
             Assert-Smoke ($message.workbook -eq $bookName) 'Watcher followed a different workbook'
-            return
+            return $message.object
         }
     }
     throw "Object not detected $Kind $Name"
@@ -321,13 +347,14 @@ function Wait-ExcelObject([string]$Kind,[string]$Name) {
 $reportSheet = $objects = $frame = $null
 $script:requestId = 0
 $excel = $books = $book = $sheets = $sheet = $mcp = $watch = $null
-$sample = $first = $amount = $font = $interior = $names = $defined = $hidden = $null
+$sample = $first = $amount = $font = $interior = $names = $defined = $null
 $owned = $false
-$owner = $null
+$owner = $bindingProcess = $null
 $targetFile = [IO.Path]::GetTempFileName()
 $cleanupErrors = [Collections.Generic.List[string]]::new()
 try {
     $existing = @(Get-Process -Name EXCEL -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    $started = Get-Date
     $excel = New-Object -ComObject Excel.Application
     [uint32]$excelPid = 0
     [void][ExcelSmokeWindow]::GetWindowThreadProcessId([IntPtr]([int64]$excel.Hwnd), [ref]$excelPid)
@@ -336,6 +363,7 @@ try {
     $books = $excel.Workbooks
     Assert-Smoke ($owner.ProcessName -eq 'EXCEL' -and $books.Count -eq 0) 'An isolated Excel instance with no existing workbooks is required.'
     $owned = $true
+    $null = $owner.Handle # retain an exit-code handle before Excel can terminate
     $book = $books.Add(-4167) # xlWBATWorksheet
     $bookName = $book.Name
     $sheets = $book.Worksheets
@@ -346,7 +374,8 @@ try {
     $binding = [string]($hwnd -band 4294967295L)
     if ($IncludeRewind) { $binding += "`n" + $bookName }
     [IO.File]::WriteAllText($targetFile, $binding, $utf8)
-    $script:bindingHost=Start-SmokeBinding $Bridge $hwnd $excelPid $bookName
+    $bindingProcess = Start-BindingProcess $Bridge ('--anchor ' + [string]($hwnd -band 4294967295L))
+    $script:bindingHost = Read-SmokeBinding $bindingProcess $hwnd $excelPid $bookName
     $first = $sheet.Range('A1')
     $sample = $sheet.Range('A2:B3')
     [void]$first.Select()
@@ -432,6 +461,7 @@ try {
     Assert-Smoke ($raw.tables[0].name -eq 'SmokeTable' -and $report.pivots[0].name -eq 'SmokePivot' -and
         $structure.names.name -contains 'SmokeSales') 'Missing table, pivot or named range in structure'
     Assert-Smoke ($report.dependencies.from -contains 'Raw') 'Missing cross-sheet dependency Raw -> Report'
+    $null = Invoke-ExcelTool 'worksheet_view' @{sheet='Report';action='goto';cell='F2'}
     $chart = Invoke-ExcelTool 'create_chart' @{
         source_sheet = 'Raw'; source_range = 'A1:B3'; dest_sheet = 'Report'; dest_range = 'F2:O20'
         chart_name = 'SalesChart'; title = 'Sales'; chart_type = 'column'
@@ -441,19 +471,31 @@ try {
         $charts.charts[0].series.Count -eq 1 -and $charts.charts[0].series[0].points -eq 2) 'Unexpected chart binding'
     Write-Host 'PASS native chart creation and inspection'
     $reportSheet = $sheets.Item('Report')
-    [void]$reportSheet.Activate()
-    $objects = $reportSheet.ChartObjects()
-    $frame = $objects.Item('SalesChart')
-    [void]$frame.Activate()
-    Wait-ExcelObject 'chart' 'SalesChart'
-    $currentChart = Invoke-ExcelTool 'get_active_context'
-    Assert-Smoke ($currentChart.selection.object.name -eq 'SalesChart') 'Active chart was not identified'
     if ($IncludeStyle) {
         $styledChart = Invoke-ExcelTool 'modify_chart' @{
             sheet='Report'; chart_name='SalesChart'; expected_workbook=$bookName
             series_index=1; series_name=$chart.chart.series[0].name; series_color_hex='#365ACB'
         }
-        [void]$frame.Activate()
+    }
+    $null = Invoke-ExcelTool 'worksheet_view' @{sheet='Report';action='goto';cell='F2'}
+    try {
+        $objects = $reportSheet.ChartObjects()
+        $frame = $objects.Item('SalesChart')
+        [void]$frame.Select($true)
+    } finally {
+        Release-ExcelObject $frame
+        Release-ExcelObject $objects
+        $frame = $objects = $null
+    }
+    $watchedChart = Wait-ExcelObject 'chart' 'SalesChart'
+    Assert-Smoke ($watchedChart.title -eq 'Sales' -and $watchedChart.chartType -eq 51 -and
+        $watchedChart.seriesCount -eq 1 -and $watchedChart.series[0].points -gt 0) 'Read-only watcher missed native chart metadata'
+    $currentChart = Invoke-ExcelTool 'get_active_context'
+    Assert-Smoke ($currentChart.sheet -eq 'Report' -and $currentChart.selection.object.kind -eq 'chart' -and
+        $currentChart.selection.object.name -eq 'SalesChart' -and
+        $currentChart.selection.object.id -eq $watchedChart.id -and
+        $currentChart.selection.object.series[0].formula -eq $watchedChart.series[0].formula) 'Context and watcher disagree on selected chart identity'
+    if ($IncludeStyle) {
         $chartStyle = Invoke-StyleProbe -Tab 'Report' -Address '' -ObjectName 'SalesChart'
         Assert-Smoke ($chartStyle.kind -eq 'chart' -and $chartStyle.sampled -eq 1 -and
             $chartStyle.suggested.primaryColor -eq '#365ACB') 'Wrong chart sample'
@@ -494,8 +536,7 @@ try {
         . (Join-Path $PSScriptRoot 'reference-checks.ps1')
         Test-MixedReferences
     }
-    $hidden = $sheet.Range('C:C')
-    $hidden.Hidden = $true
+    Set-SmokeHiddenSpan $sheet 'C:C' $true
     $null = Invoke-ExcelTool 'write_range' @{
         sheet = 'Raw'; start_cell = 'E1'; values = @(@('=2+2'), @('=3+3'), @('=4+4')); is_formula = $true
     }
@@ -531,33 +572,51 @@ End Function
         Write-Host 'PASS opt-in VBA read, create and run'
     } else { Write-Host 'SKIP VBA. Supply -IncludeVba to test the temporary function.' }
 } finally {
-    foreach ($child in @($watch, $mcp)) {
-        try { Stop-ExcelBridge $child } catch { $cleanupErrors.Add($_.Exception.Message) }
-    }
-    if ($script:bindingHost) {
-        try { Stop-BindingProcess $script:bindingHost.process } catch { $cleanupErrors.Add($_.Exception.Message) }
-    }
-    foreach ($obj in @($frame,$objects,$reportSheet,$hidden,$defined,$names,$interior,$font,$amount,$sample,$first,$sheet,$sheets)) {
-        try { Release-ExcelObject $obj } catch { $cleanupErrors.Add($_.Exception.Message) }
-    }
-    if ($null -ne $book) {
-        try { [void]$book.Close($false) } catch { $cleanupErrors.Add($_.Exception.Message) }
-        Release-ExcelObject $book
-    }
-    if ($owned) {
+    foreach ($child in @($watch, $mcp)) { Stop-ExcelBridge $child -RecordFailure }
+    if ($null -ne $bindingProcess) {
         try {
-            if ($books.Count -eq 0) { [void]$excel.Quit() }
-            else { throw 'Unexpected workbook opened during test. Left that Excel instance running.' }
+            $bindingId = if ($script:bindingHost) { $script:bindingHost.report.bindingId } else { '' }
+            Stop-BindingProcess $bindingProcess $bindingId
         } catch { $cleanupErrors.Add($_.Exception.Message) }
     }
-    Release-ExcelObject $books
-    Release-ExcelObject $excel
-    [IO.File]::Delete($targetFile)
-    if ($owned -and -not $owner.WaitForExit(8000)) {
-        $cleanupErrors.Add("Excel PID $excelPid did not exit. No Excel process was forcibly stopped.")
+    foreach ($obj in @($frame,$objects,$reportSheet,$defined,$names,$interior,$font,$amount,$sample,$first,$sheet,$sheets)) {
+        try { Release-ExcelObject $obj } catch { $cleanupErrors.Add($_.Exception.Message) }
+    }
+    $obj = $frame = $objects = $reportSheet = $defined = $names = $interior = $font = $amount = $sample = $first = $sheet = $sheets = $null
+
+    if ($owned -and !$cleanupErrors.Count) {
+        try {
+            Clear-ExcelFinalizers
+            if ($null -ne $book) { [void]$book.Close($false) }
+            Assert-Smoke ($books.Count -eq 0) 'Unexpected workbook opened during test. Left that Excel instance running.'
+        } catch { $cleanupErrors.Add($_.Exception.Message) }
+    }
+    foreach ($obj in @($book,$books)) {
+        try { Release-ExcelObject $obj } catch { $cleanupErrors.Add($_.Exception.Message) }
+    }
+    $obj = $book = $books = $null
+
+    $quitAttempted = $false
+    if ($owned -and !$cleanupErrors.Count) {
+        try {
+            Clear-ExcelFinalizers
+            $quitAttempted = $true
+            [void]$excel.Quit()
+        } catch { $cleanupErrors.Add($_.Exception.Message) }
+    }
+    try {
+        Release-ExcelObject $excel
+        $excel = $null
+        Clear-ExcelFinalizers
+    } catch { $cleanupErrors.Add($_.Exception.Message) }
+    if ($quitAttempted) {
+        try { Assert-CleanExcelExit $owner $started } catch { $cleanupErrors.Add($_.Exception.Message) }
+    } elseif ($owned) {
+        $cleanupErrors.Add("Excel PID $excelPid was left running because its cleanup preconditions failed.")
     }
     if ($null -ne $owner) { $owner.Dispose() }
+    [IO.File]::Delete($targetFile)
     if ($cleanupErrors.Count) { Write-Warning ($cleanupErrors -join ' / ') }
 }
 if ($cleanupErrors.Count) { throw 'Smoke cleanup failed.' }
-Write-Host 'PASS both bridges and the isolated Excel process exited'
+Write-Host 'PASS bridge cleanup, ROT revocation and clean exit of the isolated Excel process'

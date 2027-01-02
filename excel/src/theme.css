@@ -58,7 +58,7 @@
 .chat-turn .user-bubble {background:#eef3ff;color:#20365e;border-radius:13px 13px 4px 13px}
 .composer {border-radius:13px;border-color:#cdd6e4;box-shadow:0 2px 8px #12213a0b,0 1px 2px #12213a05}
 .composer:focus-within {border-color:#8fa8f3;box-shadow:0 0 0 3px var(--focus-ring)}
-.compose-actions button:not(.send) {border-color:#e1e6f0;color:#384760;background:#fafbfd;font-weight:500}
+.compose-actions button:not(.send) {color:#384760;background:transparent;font-weight:550}
 .compose-actions button:not(.send):enabled:hover {background:#eef3ff;border-color:#c7d6fc;color:#2146ac}
 .compose-actions .send {border-radius:9px}
 .chat-foot .export-logs {color:#495770}

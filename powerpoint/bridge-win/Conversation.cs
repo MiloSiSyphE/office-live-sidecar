@@ -15,6 +15,7 @@ internal sealed class Conversation
     public readonly JsonArray references=new();
     public readonly object context;
     public readonly JsonNode? labels;
+    public readonly JsonNode? labelsEn;
     public readonly List<object> actions=new();
     public readonly string? initialPath=Office.BoundPath;
     public Conversation(J request,object current,IEnumerable<object> history)
@@ -29,6 +30,7 @@ internal sealed class Conversation
         source=request.S("source");
         if(source is not ("" or "chart_create" or "excel_chart" or "excel_pair"))throw new ArgumentException("无效的制图来源。");
         labels=request["labels"]?.DeepClone();
+        labelsEn=(request["labelsEn"] as JsonArray)?.DeepClone();
         if(request["references"] is JsonArray items){
             if(items.Count>40)throw new ArgumentException("最多保留 40 处引用。");
             foreach(var item in items){
@@ -178,6 +180,12 @@ internal sealed class Conversation
         if(target?.B("missing")==true)throw new ArgumentException("默认引用已失效，请重新选择。");
         if(target!=null&&target.I("slideId")>0){
             a["slideId"]=target.I("slideId");
+            if(op is "style_fast_apply" or "optical_align" && target["shapes"] is JsonArray {Count:>0} opticalShapes){
+                var allowed=opticalShapes.OfType<J>().Select(x=>x.I("id")).ToHashSet();
+                if(a.S("scope")=="slide" || a["selectedIds"] is JsonArray selected &&
+                    (selected.Count==0 || selected.Any(id=>!allowed.Contains(id!.GetValue<int>()))))
+                    throw new ArgumentException("对齐范围超出已确认的引用对象。");
+            }
             if(a["ids"]==null&&target["shapes"] is JsonArray shapes&&(shapes.Count>0||a["refNo"]!=null))
                 a["ids"]=new JsonArray(shapes.Select(s=>s!["id"]!.DeepClone()).ToArray());
         }
@@ -185,7 +193,7 @@ internal sealed class Conversation
             if(a.I("slideId")<=0)throw new ArgumentException("请提供明确的 slideId 或引用。");
             if(op=="delete_selected"&&a["ids"] is not JsonArray {Count:>0})throw new ArgumentException("删除需要明确指定对象。");
         }
-        if(op is "delete_selected" or "delete_slide" or "template_deck")a["confirmed"]=true;
+        // "confirmed" is never set here. Only the host sets it, after a verified approval (Session.AuthorizeAgent).
         return op;
     }
     public void Remember(string op,J a,object result){

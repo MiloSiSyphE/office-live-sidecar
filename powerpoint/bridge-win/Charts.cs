@@ -208,7 +208,12 @@ internal static class Charts
                 dynamic data = Keep(chart.ChartData);
                 data.Activate();
             }
-            else Ole(shape).Activate();
+            else
+            {
+                var result = new {id = (int)shape.Id, name = (string)shape.Name, opened = true};
+                Ole(shape).Activate();
+                return result;
+            }
             return new {id = (int)shape.Id, name = (string)shape.Name, opened = true};
         }
 
@@ -351,7 +356,9 @@ internal static class Charts
                 case "excel_open":
                     object selected=Target();
                     OleEditing.Tracking(Page(),OleId(selected),selected,true);
-                    return session.Open(selected,false);
+                    var opened=session.Open(selected,false);
+                    OleEditing.Opened();
+                    return opened;
                 case "excel_read":
                     return Office.ReadOle(Page(),OleId(Target()));
                 case "excel_update":

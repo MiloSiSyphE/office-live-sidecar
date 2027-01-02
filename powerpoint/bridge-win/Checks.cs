@@ -5,6 +5,7 @@ internal static class Checks
 {
     public static void Run(){
         int charts=Charts.SelfTest();int layout=Layout.SelfTest();
+        int style=StyleChecks.Run(),solver=SolverChecks.Run(),shadow=ShadowChecks.Run(),optical=OpticalChecks.Run(),security=SecurityChecks.Run();
         int total=0;
         void Check(bool expr){if(!expr)throw new Exception($"check #{total+1} failed");total++;}
         string Rpc(string s)=>Wire.Dump(Mcp.Respond(JsonNode.Parse(s)!.AsObject(),(op,a)=>new{op,a}));
@@ -73,6 +74,23 @@ internal static class Checks
         request["clarificationId"]=Wire.Obj(Session.ClarificationReply(request)!).S("clarificationId");
         request["prompt"]="新任务，查看第 2 页。";
         Check(Session.ClarificationReply(request)==null&&!request.ContainsKey("resolvedRefNo"));
+        var editor=new OleEditActivity();
+        editor.Begin(0);
+        Check(!editor.Observe(OleWindowSignal.Canvas,1000)&&!editor.CanFinish(OleWindowSignal.Canvas,1000));
+        Check(!editor.Observe(OleWindowSignal.Canvas,3000)&&editor.Active);
+        Check(!editor.Observe(OleWindowSignal.Editor,3500)&&!editor.CanFinish(OleWindowSignal.Editor,3500));
+        Check(!editor.Observe(OleWindowSignal.Unknown,5000)&&!editor.CanFinish(OleWindowSignal.Unknown,5000));
+        Check(!editor.Observe(OleWindowSignal.Canvas,6000));
+        Check(!editor.Observe(OleWindowSignal.Unknown,6800));
+        Check(!editor.Observe(OleWindowSignal.Canvas,6900)&&editor.Observe(OleWindowSignal.Canvas,7650));
+        editor.Reset();
+        Check(!editor.Active&&!editor.Observe(OleWindowSignal.Editor,8000)&&editor.Active);
+        Check(!editor.Observe(OleWindowSignal.Canvas,9000)&&!editor.Observe(OleWindowSignal.Editor,11000));
+        Check(!editor.Observe(OleWindowSignal.Canvas,11100)&&editor.Observe(OleWindowSignal.Canvas,12000));
+        editor.Reset();editor.Begin(13000);
+        editor.RequestFinish(16000);
+        Check(!editor.Observe(OleWindowSignal.Unknown,16500)&&!editor.Observe(OleWindowSignal.Canvas,17000));
+        Check(editor.Observe(OleWindowSignal.Canvas,17750));
         Check(OleEditing.MatchesTitle("Revision-ABC - PowerPoint","Revision-ABC"));
         Check(!OleEditing.MatchesTitle("Revision-ABCD - PowerPoint","Revision-ABC"));
         Check(new ExcelNumberFormat(164,"0.0%").Display(.208901)=="20.9%");
@@ -122,7 +140,8 @@ internal static class Checks
             var o=Wire.Obj(item);var schema=o["inputSchema"]!;
             Check(schema["required"]!.AsArray().All(f=>schema["properties"]![f!.ToString()]!=null));
         }
-        Wire.Send(new{ok=true,charts,layout,protocol=total,tools=Mcp.Ops.Count});
+        Check(Mcp.Ops["style_fast_apply"].write&&Mcp.Ops["optical_align"].write&&!Mcp.Ops["style_profile_read"].write);
+        Wire.Send(new{ok=true,charts,layout,style,solver,shadow,optical,security,protocol=total,tools=Mcp.Ops.Count});
     }
 
     static void CheckAnchorContent(Action<bool> check){

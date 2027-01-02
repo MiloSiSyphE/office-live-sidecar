@@ -5,7 +5,7 @@ import Markdown from 'react-markdown'
 import gfm from 'remark-gfm'
 import { excelBusy } from '../selection'
 import type { BatchResult } from '../task-progress'
-import { chatNotice, displayLabel, displayScope, groupTools, runStatus, type Permission, type Tool, type Turn } from '../chat'
+import { chatNotice, cliConnectionIssue, reviewIssues, displayLabel, displayScope, groupTools, runStatus, type Permission, type Tool, type Turn } from '../chat'
 
 interface Props { retry?:(token:string)=>void; turn:Turn; waiting?:Permission; stopping:boolean; quote:(text:string)=>void; copy:(text:string)=>void }
 
@@ -66,7 +66,7 @@ function BatchReceipt({batch,retry}:{batch:BatchResult;retry?:Props['retry']}) {
 
 function TurnReview({turn}:{turn:Turn}) {
   const boards=turn.tools.flatMap(t=>t.dashboard?[t.dashboard]:[])
-  const issues=turn.tools.filter(t=>t.state==='unknown' || t.state==='failed')
+  const issues=reviewIssues(turn.tools)
   const notes=boards.flatMap(d=>d.warnings.map(w=>d.sheet+' · '+w))
   if (!boards.length && !issues.length) return null
   const blocked=issues.some(t=>excelBusy(t.error))
@@ -113,9 +113,10 @@ function TaskReport({turn}:{turn:Turn}) {
 export const ChatMessage = memo(function ChatMessage({turn,quote,copy,waiting,stopping,retry}:Props) {
   useLocale()
   const answer = [turn.text,turn.partial].filter(Boolean).join('\n\n')
+  const connectionIssue=turn.error && cliConnectionIssue(turn.error)
   const body = useRef<HTMLDivElement>(null)
   const active = turn.tools.find(t=>t.state === 'running')
-  const failed = turn.tools.filter(t=>t.state === 'failed').length
+  const failed = reviewIssues(turn.tools).filter(t=>t.state==='failed').length
   const running = turn.state === 'running'
   const paused = !!waiting || stopping
   function followUp() {
@@ -163,7 +164,7 @@ export const ChatMessage = memo(function ChatMessage({turn,quote,copy,waiting,st
       )}
       {running && <span className="streaming" role="status">{runStatus(turn,waiting,stopping)}{!waiting && <><i/><i/><i/></>}</span>}
       {!running && <TurnReview turn={turn}/>}
-      {turn.error && turn.error !== answer && <p className="turn-error">{chatNotice(turn.error)}</p>}
+      {turn.error && turn.error !== answer && (!connectionIssue || turn.unsent) && <p className="turn-error">{chatNotice(turn.error)}</p>}
       {turn.state==='stopped' && <p className="turn-note">{tr('已停止。已完成的写入不会回滚。','Stopped. Completed writes remain in the workbook.')}</p>}
       {turn.state==='done' && !answer && <p className="turn-note">{tr('本轮已结束，未收到文字答复。','Turn finished without a text reply.')}</p>}
       {!running && answer && (

@@ -8,19 +8,17 @@ internal static class OleEditing
     internal sealed record Frame(float X,float Y,float W,float H);
     sealed record Watch(string Binding,int Page,int Id,Frame Frame,object?[][] Rows,object? Checkpoint);
     static Watch? current;
-    static bool editing;
-    static long sinceExcel;
-    static bool excelFocused;
+    static readonly OleEditActivity activity=new();
     static readonly OleFinishAttempts attempts=new();
     static State? state;
     internal static State? CurrentState=>state;
-    internal static bool Monitoring=>current?.Binding is string binding&&binding==Office.BindingId;
-    internal sealed record WindowInfo(bool anchorFound,bool? anchorInputEnabled,string foregroundKind,bool editOwned);
+    internal static bool Monitoring=>!Office.BindingLost&&current?.Binding is string binding&&binding==Office.BindingId;
+    internal sealed record WindowInfo(bool anchorFound,bool? anchorInputEnabled,string foregroundKind,bool editOwned,bool canvasReady=false);
     internal sealed record State(string state,int slideId,int sourceId,int[] chartIds,string? message=null,WindowInfo? window=null);
 
     public static void Reset(){
         Session.DiscardExcelBaseline(current?.Checkpoint);
-        current=null;editing=false;excelFocused=false;sinceExcel=0;
+        current=null;activity.Reset();
         attempts.Reset();
         Set(null);
     }
@@ -42,25 +40,24 @@ internal static class OleEditing
 
     internal static void Tracking(int page,int id,object item,bool openedBySidecar){
         if(Office.Original||Office.BindingId==null)return;
-        if(current is { } watch&&watch.Binding==Office.BindingId&&watch.Page==page&&watch.Id==id){
-            if(openedBySidecar){
-                Session.DiscardExcelBaseline(watch.Checkpoint);
-                current=watch with{Checkpoint=null};
-                editing=true;sinceExcel=Environment.TickCount64;
-                attempts.Reset();
-                Set(new("editing",page,id,[]));
-            }
-            return;
-        }
+        if(current is { } watch&&watch.Binding==Office.BindingId&&watch.Page==page&&watch.Id==id)return;
         var source=Office.ReadOle(page,id);
         Session.DiscardExcelBaseline(current?.Checkpoint);
-        // A tracked direct double-click can acquire a rollback point before
-        // Excel opens. The explicit action uses the normal operation snapshot.
+        // An explicit open uses the normal operation snapshot. A direct
+        // double-click needs a checkpoint from before Excel activates.
         current=new(Office.BindingId,page,id,Position(item),source.rows,
             openedBySidecar?null:Session.CaptureExcelBaseline());
-        editing=openedBySidecar;excelFocused=false;sinceExcel=Environment.TickCount64;
+        activity.Reset();
         attempts.Reset();
-        if(editing)Set(new("editing",page,id,[]));
+    }
+
+    internal static void Opened(){
+        if(current is not { } watch)return;
+        Session.DiscardExcelBaseline(watch.Checkpoint);
+        current=watch with{Checkpoint=null};
+        activity.Begin(Environment.TickCount64);
+        attempts.Reset();
+        Set(new("editing",watch.Page,watch.Id,[]));
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -75,7 +72,10 @@ internal static class OleEditing
     [DllImport("user32.dll")]static extern bool IsWindowEnabled(IntPtr h);
     [DllImport("user32.dll")]static extern IntPtr GetAncestor(IntPtr h,uint kind);
     [DllImport("user32.dll")]static extern IntPtr GetWindow(IntPtr h,uint command);
-    const uint Root=2,Owner=4;
+    delegate bool WindowVisitor(IntPtr h,IntPtr data);
+    [DllImport("user32.dll")]static extern bool EnumChildWindows(IntPtr root,WindowVisitor visitor,IntPtr data);
+    [DllImport("user32.dll")]static extern bool EnumWindows(WindowVisitor visitor,IntPtr data);
+    const uint Parent=1,Root=2,Owner=4,GuiMenuOrMove=0x1e;
 
     internal static bool MatchesTitle(string title,string baseName){
         if(baseName.Length==0||!title.StartsWith(baseName,StringComparison.OrdinalIgnoreCase))return false;
@@ -121,31 +121,50 @@ internal static class OleEditing
         }
         return false;
     }
+    static bool HasVisibleEditor(IntPtr anchor){
+        if(anchor==IntPtr.Zero)return false;
+        bool editor=false;
+        bool Check(IntPtr h,IntPtr _){
+            editor=IsWindowVisible(h)&&IsExcel(h)&&BelongsTo(h,anchor);
+            return !editor;
+        }
+        EnumChildWindows(anchor,Check,IntPtr.Zero);
+        if(!editor)EnumWindows(Check,IntPtr.Zero);
+        return editor;
+    }
+    static bool ExcelFocus(IntPtr h,IntPtr anchor){
+        for(int i=0;i<16&&h!=IntPtr.Zero&&h!=anchor;i++,h=GetAncestor(h,Parent))
+            if(IsExcel(h))return true;
+        return false;
+    }
     internal static WindowInfo WindowStatus()
     {
         if(!OperatingSystem.IsWindows())return new(false,null,"unavailable",false);
         var anchor=AnchorWindow(Office.BoundPath);
         bool found=anchor!=IntPtr.Zero;
+        bool enabled=found&&IsWindowEnabled(anchor);
         var front=GetForegroundWindow();
         var info=new GuiInfo{size=(uint)Marshal.SizeOf<GuiInfo>()};
-        bool hasFocus=front!=IntPtr.Zero&&GetGUIThreadInfo(GetWindowThreadProcessId(front,IntPtr.Zero),ref info);
-        bool ownedExcel=(IsExcel(front)&&BelongsTo(front,anchor))||
-            (hasFocus&&IsExcel(info.focus)&&BelongsTo(info.focus,anchor));
+        bool inputKnown=found&&GetGUIThreadInfo(GetWindowThreadProcessId(anchor,IntPtr.Zero),ref info);
+        bool ownedExcel=(IsExcel(front)&&BelongsTo(front,anchor))||HasVisibleEditor(anchor)||
+            (inputKnown&&IsWindowVisible(info.focus)&&BelongsTo(info.focus,anchor)&&ExcelFocus(info.focus,anchor));
         string kind=ownedExcel?"anchored_excel":front==anchor&&found?"anchor":
             WindowClass(front)=="#32770"?(BelongsTo(front,anchor)?"anchored_dialog":"other_dialog"):
             IsExcel(front)?"other_excel":"other";
-        return new(found,found?IsWindowEnabled(anchor):null,kind,ownedExcel);
+        bool canvasReady=enabled&&inputKnown&&!ownedExcel&&(kind is "anchor" or "other")&&
+            info.active==anchor&&BelongsTo(info.focus,anchor)&&(info.flags&GuiMenuOrMove)==0;
+        return new(found,found?enabled:null,kind,ownedExcel,canvasReady);
     }
 
-    static State? WaitForCommit(Watch watch,WindowInfo window){
+    static OleWindowSignal Signal(WindowInfo window) => window.editOwned ? OleWindowSignal.Editor :
+        window.canvasReady ? OleWindowSignal.Canvas : OleWindowSignal.Unknown;
+
+    static State WaitForCommit(Watch watch,WindowInfo window){
         if(window.anchorInputEnabled==false)
             return new("blocked",watch.Page,watch.Id,[],
                 "锚定 PowerPoint 窗口当前禁止输入。请检查该文稿及 Excel 的对话框，恢复输入后再完成编辑。",window);
-        if(window.editOwned)
-            return new("editing",watch.Page,watch.Id,[],"请按 Enter 提交单元格，再单击幻灯片空白处退出 Excel。",window);
-        if(!window.anchorFound)
-            return new("busy",watch.Page,watch.Id,[],"暂时无法确认锚定窗口。请回到对应的 PowerPoint 文稿。",window);
-        return null;
+        return new("editing",watch.Page,watch.Id,[],
+            "请按 Enter 提交单元格，再单击当前幻灯片空白处退出 Excel。",window);
     }
 
     internal static void Poll(J? selection,WindowInfo? diagnostic=null){
@@ -153,26 +172,24 @@ internal static class OleEditing
         if(current!=null&&current.Binding!=Office.BindingId)Reset();
         if(current is { } active){
             var window=diagnostic??WindowStatus();
-            if(window.editOwned){
-                if(!excelFocused)attempts.Reset();
-                editing=true;
-                sinceExcel=Environment.TickCount64;
-            }
-            excelFocused=window.editOwned;
-            if(!attempts.Stopped){
-                if((editing||window.anchorInputEnabled==false)&&WaitForCommit(active,window) is { } waiting){Set(waiting);return;}
-                if(editing){
-                    var now=Environment.TickCount64;
-                    if(selection?.B("lost")!=true&&selection?["error"]==null&&now-sinceExcel>1000&&attempts.Ready(now))
-                        Finish(interactive:false);
-                    return;
-                }
+            var signal=Signal(window);
+            if(signal==OleWindowSignal.Canvas&&(window.foregroundKind!="anchor"||
+                selection==null||selection.B("lost")||selection["error"]!=null))signal=OleWindowSignal.Unknown;
+            var now=Environment.TickCount64;
+            bool wasActive=activity.Active;
+            bool exited=activity.Observe(signal,now);
+            if(!wasActive&&activity.Active)attempts.Reset();
+            if(activity.Active||window.anchorInputEnabled==false){
+                if(attempts.Stopped)return;
+                if(exited&&attempts.Ready(now))Finish(interactive:false);
+                else if(!exited)Set(WaitForCommit(active,window));
+                return;
             }
         }
         if(selection?["shapes"] is JsonArray {Count:1} selected&&selected[0] is J sh&&sh.S("kind")=="Excel 表"){
             int page=selection.I("slideId"),id=sh.I("id");
             if(current?.Page==page&&current.Id==id){
-                if(!editing&&!attempts.Stopped&&sh["w"]!=null&&sh["h"]!=null){
+                if(!activity.Active&&!attempts.Stopped&&sh["w"]!=null&&sh["h"]!=null){
                     var frame=new Frame(sh.F("x",0),sh.F("y",0),sh.F("w",0),sh.F("h",0));
                     if(!SameFrame(current.Frame,frame))current=current with{Frame=frame};
                 }
@@ -185,12 +202,16 @@ internal static class OleEditing
     }
 
     public static State? Finish(bool interactive=true){
-        if(current==null||current.Binding!=Office.BindingId)return state;
+        if(current==null||current.Binding!=Office.BindingId||Office.BindingLost)return state;
         var watch=current;
         if(interactive)attempts.Reset();
         var window=WindowStatus();
-        if(WaitForCommit(watch,window) is { } waiting){Set(waiting);return waiting;}
-        bool wasEditing=editing;
+        var now=Environment.TickCount64;
+        if(!activity.CanFinish(Signal(window),now)){
+            if(interactive)activity.RequestFinish(now);
+            var waiting=WaitForCommit(watch,window);Set(waiting);return waiting;
+        }
+        bool wasEditing=activity.Active;
         try{
             Office.RequireWritable();
             var live=Office.OleShape(watch.Page,watch.Id);
@@ -203,7 +224,7 @@ internal static class OleEditing
                 if(changed&&watch.Checkpoint!=null)Session.AcceptExcelBaseline(watch.Checkpoint);
             }
             Session.DiscardExcelBaseline(watch.Checkpoint);
-            current=null;editing=false;excelFocused=false;
+            current=null;activity.Reset();
             attempts.Reset();
             var next=Office.ExcelState(watch.Page,watch.Id);
             if(!changed&&wasEditing)
@@ -226,7 +247,7 @@ internal static class OleEditing
     }
     internal static void PublishAfterSync(int page,int source){
         Session.DiscardExcelBaseline(current?.Checkpoint);
-        current=null;editing=false;excelFocused=false;
+        current=null;activity.Reset();
         attempts.Reset();
         Set(Office.ExcelState(page,source));
     }

@@ -41,7 +41,7 @@ internal static class PowerShellCom
         limit.CancelAfter(TimeSpan.FromSeconds(90));
         var token=limit.Token;
         using var child=Process.Start(psi)??throw new IOException("无法启动 Windows PowerShell。");
-        using var stop=token.Register(()=>{try{if(!child.HasExited)child.Kill();}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}});
+        using var stop=token.Register(()=>{try{if(!child.HasExited)child.Kill(entireProcessTree:true);}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}});
         try{
             var stdout=Drain(child.StandardOutput,65536,token);
             var stderr=Drain(child.StandardError,2048,token);

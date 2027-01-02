@@ -41,6 +41,28 @@ internal sealed class ComScope : IDisposable
         while (acquired.Count > depth) Release(acquired.Pop());
     }
     public void Dispose() => PopTo(0);
+
+    // Run after all owned leases have unwound, while the worker STA can still
+    // dispatch COM calls and clean up any remaining runtime-owned proxies.
+    internal static bool DrainSta()
+    {
+        try
+        {
+            SelectionWatcher.Pump();
+            GC.Collect();
+            var finalizers = Task.Run(GC.WaitForPendingFinalizers);
+            while (!finalizers.IsCompleted) SelectionWatcher.WaitForMessages();
+            finalizers.GetAwaiter().GetResult();
+            Marshal.CleanupUnusedObjectsInCurrentContext();
+            SelectionWatcher.Pump();
+            return true;
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"Excel STA cleanup failed (0x{e.HResult:X8}).");
+            return false;
+        }
+    }
 }
 
 [SupportedOSPlatform("windows")]
@@ -123,6 +145,10 @@ internal static class ExcelWindow
 
     internal static bool IsFrame(nint window, int process) =>
         process > 0 && IsClass(window, "XLMAIN") && ProcessId(window) == process;
+
+    internal static nint RootWindow(nint window) => GetAncestor(window, 2 /* GA_ROOT */);
+
+    internal static bool IsProbeWindow(nint window) => IsClass(window, "XLMAIN") && !IsIconic(window);
 
     // Enumeration is exclusive to the chooser and the newly opened /x instance.
     internal static List<nint> Windows(int? process)
@@ -233,7 +259,11 @@ internal static class ExcelWindow
         if (frame.Int("Hwnd")!=unchecked((int)root)) throw new InvalidOperationException(BindingKey.Lost);
         var app=frame.Object("Application");
         app.Frame=frame;
-        app.Book=frame.Object("ActiveSheet").Object("Parent");
+        using (var temporary = new ComScope())
+        {
+            var sheet = new Com(temporary, frame.Raw).Object("ActiveSheet");
+            app.Book = new Com(owner, sheet.Raw).Object("Parent");
+        }
         app.BoundIdentity=WorkbookAnchor.Read(app.Book,root,null);
         if (instance.HasExited || app.BoundIdentity.Pid!=process) throw new InvalidOperationException(BindingKey.Lost);
         return app;

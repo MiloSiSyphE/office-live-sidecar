@@ -1,3 +1,4 @@
+using System.Reflection.Metadata;
 using ExcelLive;
 using System.Text.Json;
 using System.Runtime.InteropServices;
@@ -15,6 +16,36 @@ internal static class AlgoTests
         try { action(); } catch(ArgumentException) { tests++; return; }
         throw new Exception(name);
     }
+    static string[] TypeReferences(string assembly)
+    {
+        using var stream = File.OpenRead(assembly);
+        using var pe = new System.Reflection.PortableExecutable.PEReader(stream);
+        var metadata = pe.GetMetadataReader();
+        return metadata.TypeReferences.Select(handle => {
+            var type = metadata.GetTypeReference(handle);
+            return metadata.GetString(type.Namespace) + "." + metadata.GetString(type.Name);
+        }).ToArray();
+    }
+
+    static void CheckSelectionTiming()
+    {
+        var timing = new SelectionWatchTiming();
+        Check(timing.Due(1000, false) && !timing.Observe("chart A", 1000), "first chart sample needs confirmation");
+        Check(!timing.Due(1224, false) && timing.Due(1225, false), "new chart uses the fast interval");
+        Check(!timing.Observe("chart B", 1225), "changing chart restarts confirmation");
+        Check(timing.Observe("chart B", 1450), "two matching chart probes confirm focus");
+        Check(timing.Observe("chart B", 2000), "stable chart remains confirmed");
+        Check(!timing.Due(2699, false) && timing.Due(2700, false), "stable background uses 700 ms");
+        Check(!timing.Due(2224, true) && timing.Due(2225, true), "foreground uses 225 ms");
+        timing.Pause(2300);
+        Check(!timing.Due(2524, true) && timing.Due(2525, true), "unsafe window defers the next probe");
+        Check(!timing.Observe("chart B", 2525) && timing.Observe("chart B", 2750), "resume requires fresh confirmation");
+        Check(!timing.Observe(null, 2975) && !timing.Observe(null, 3200), "transient chart focus is never stable");
+        var bridge = typeof(Program).Assembly;
+        Check(!TypeReferences(bridge.Location).Any(name => name.Contains("IConnectionPoint", StringComparison.Ordinal) ||
+            name.EndsWith(".ComEventsHelper", StringComparison.Ordinal)), "bridge contains no COM event subscriptions");
+    }
+
     public static void Main()
     {
         VisualChecks.Run();
@@ -30,10 +61,8 @@ internal static class AlgoTests
         AdvancedChecks.Run();
         DashboardChecks.Run();
         DeliveryChecks.Run();
-        Check(ChartHit.Decode(3,2,7)==new ChartHit(2,7),"chart hit point");
-        Check(ChartHit.Decode(0,1,0)==new ChartHit(1,0),"series label");
-        Check(ChartHit.Decode(1,1,2)==null,"axis ignored");
-        Check(ChartHit.Decode(3,-1,8)==null,"missing series");
+        HostChecks.Run();
+        CheckSelectionTiming();
         Check(Tool.All.Length==49 && Tool.All.DistinctBy(t=>t.Name).Count()==49,"all tools");
         Tool Spec(string name)=>Tool.All.Single(t=>t.Name==name);
         JsonElement Json(string json)=>JsonSerializer.Deserialize<JsonElement>(json);

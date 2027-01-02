@@ -18,15 +18,17 @@ internal static class Program
         if (Console.IsOutputRedirected)
             Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), utf8) { AutoFlush = true });
         else Console.OutputEncoding = utf8;
-        if (args is not ["--mcp"] and not ["--watch"] and not ["--probe-anchor"] and not ["--list-workbooks"] and not ["--anchor" or "--import-anchor" or "--import" or "--retry-diagnosis" or "--checkpoint" or "--sample-style" or "--check-references" or "--locate-reference", _])
+        if (args is not ["--mcp"] and not ["--mcp", "--pipe", _] and not ["--host", "--pipe", _] and not ["--watch"] and not ["--probe-anchor"] and not ["--list-workbooks"] and not ["--anchor" or "--import-anchor" or "--import" or "--retry-diagnosis" or "--checkpoint" or "--sample-style" or "--check-references" or "--locate-reference", _])
         {
-            Console.Error.WriteLine("Usage: ExcelComBridge.exe --list-workbooks | --anchor <hwnd> | --import-anchor <local-copy> | --watch | --mcp | --import <local-copy> | --retry-diagnosis <hwnd> | --checkpoint <absolute-stem> | --sample-style <hwnd> | --check-references <hwnd> | --locate-reference <hwnd>");
+            Console.Error.WriteLine("Usage: ExcelComBridge.exe --host --pipe <name> | --mcp --pipe <name> | --list-workbooks | --anchor <hwnd> | --import-anchor <local-copy> | --watch | --mcp | --import <local-copy> | --retry-diagnosis <hwnd> | --checkpoint <absolute-stem> | --sample-style <hwnd> | --check-references <hwnd> | --locate-reference <hwnd>");
             return 2;
         }
 
         using var stop = new CancellationTokenSource();
         if (!Console.IsInputRedirected)
             Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
+        if (args is ["--host", "--pipe", var hostPipe]) return HostMode.RunHost(hostPipe, stop.Token);
+        if (args is ["--mcp", "--pipe", var relayPipe]) return HostMode.RunRelay(relayPipe);
         AnchorRetry? retry=args[0] is "--anchor" or "--import-anchor" && Console.IsInputRedirected &&
             Environment.GetEnvironmentVariable("EXCEL_SIDECAR_RETRY")=="1" ? new AnchorRetry() : null;
         int result = 0;
@@ -100,6 +102,10 @@ internal static class Program
             {
                 Console.Error.WriteLine(e.Message);
                 result = 1;
+            }
+            finally
+            {
+                if (OperatingSystem.IsWindows() && !ComScope.DrainSta() && result == 0) result = 1;
             }
         }) { Name = "Excel STA" };
         if (OperatingSystem.IsWindows()) worker.SetApartmentState(ApartmentState.STA);

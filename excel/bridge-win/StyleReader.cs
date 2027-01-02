@@ -25,6 +25,7 @@ internal sealed partial class ExcelComClient
             if (chart==null)
             {
                 var selected = excel.Frame.Object("Selection");
+                if (IsChartElement(selected)) throw new StyleUnavailable("Excel 图表选区正在变化，请重试。");
                 WorkbookAnchor.RequireOwner(selected,workbook.Raw);
                 if (selected.Is(RangeId))
                 {
@@ -33,8 +34,7 @@ internal sealed partial class ExcelComClient
                     if (guard.Matches(workbook.Text("Name"),sheet.Text("Name"),selected.Address(),"")) return selected;
                     throw new InvalidOperationException();
                 }
-                var shape = SelectedShape(selected);
-                if (shape?.Int("Type")==3) chart=shape.Object("Chart");
+                chart = SelectedChart(selected, out _);
             }
             if (chart!=null)
             {
